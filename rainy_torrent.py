@@ -37,6 +37,12 @@ OFFICIAL = {
 }
 FEEDS = {
     "FOSS Torrents": "https://fosstorrents.com/feed/torrents.xml",
+    "LinuxTracker RSS": "https://rss.linuxtracker.org/feed.xml",
+    "FOSS · Програм RSS": "https://fosstorrents.com/feed/software.xml",
+    "FOSS · Тоглоом RSS": "https://fosstorrents.com/feed/game.xml",
+    "FOSS · Linux / BSD RSS": "https://fosstorrents.com/feed/distribution.xml",
+    "Torlock · Програм RSS": "https://www.torlock.com/software/rss.xml",
+    "Torlock · Тоглоом RSS": "https://www.torlock.com/games/rss.xml",
     "Academic Torrents": "https://academictorrents.com/rss.xml",
 }
 FOSS_CATALOGS = {
@@ -44,7 +50,12 @@ FOSS_CATALOGS = {
     "FOSS · Тоглоом": "games",
     "FOSS · Linux / BSD": "distributions",
 }
-BUILTIN_NAMES = ("Internet Archive", "LinuxTracker", *FOSS_CATALOGS, *FEEDS, *OFFICIAL)
+PUBLIC_APIS = {
+    "Knaben API": "https://api.knaben.org/v2/search",
+    "Torrents.csv API": "https://torrents-csv.com/service/search",
+    "Torlock Torznab": "https://www.torlock.com/torznab/api",
+}
+BUILTIN_NAMES = ("Internet Archive", "LinuxTracker", *FOSS_CATALOGS, *PUBLIC_APIS, *FEEDS, *OFFICIAL)
 ALIASES = {
     "amd64": "x64", "x86_64": "x64", "win64": "windows x64",
     "win32": "windows x86", "win": "windows", "mac": "macos",
@@ -66,10 +77,13 @@ class Result:
     detail: str = ""
 
 
-def fetch(url):
+def fetch(url, body=None):
     if urlsplit(url).scheme not in ("https", "http"):
         raise ValueError("HTTP эсвэл HTTPS хаяг шаардлагатай.")
-    with urlopen(Request(url, headers={"User-Agent": "RainyTorrent/1.0"}), timeout=12) as response:
+    headers = {"User-Agent": "RainyTorrent/3.1", "Accept": "*/*"}
+    if body is not None:
+        headers["Content-Type"] = "application/json"
+    with urlopen(Request(url, data=body, headers=headers), timeout=9) as response:
         data = response.read(MAX_RESPONSE + 1)
     if len(data) > MAX_RESPONSE:
         raise ValueError("Эх сурвалжийн хариу хэт том байна.")
@@ -367,56 +381,132 @@ def official_catalog(name, urls):
     return results
 
 
-def feed_results(data, endpoint, source=None):
+def feed_results(data, endpoint, source=None, query=None):
     root = ET.fromstring(data)
-    if root.tag.lower() == "error":
-        raise ValueError("Эх сурвалж хүсэлтийг хүлээж авсангүй.")
+    tag = root.tag.rsplit("}", 1)[-1].lower()
+    if tag == "error":
+        code = root.get("code", "")
+        raise ValueError(f"Torznab · {code}" if code.isdecimal() else "Torznab хариу алдаатай")
+    if tag not in ("rss", "feed", "rdf"):
+        raise ValueError("RSS / Atom формат танигдсангүй")
     results = []
+    project_links = {}
     for item in root.findall(".//{*}item") + root.findall(".//{*}entry"):
         attrs = {node.get("name"): node.get("value") for node in item.findall("{*}attr")}
         enclosure = item.find("{*}enclosure")
         if enclosure is None:
             enclosure = item.find("{*}link[@rel='enclosure']")
-        title = item.findtext("{*}title")
-        link = attrs.get("magneturl")
+        title = (item.findtext("{*}title") or "").strip()
+        infohash = attrs.get("infohash") or item.findtext("{*}infoHash") or item.findtext("{*}infohash") or ""
+        link = attrs.get("magneturl") or item.findtext("{*}magnetURI") or item.findtext("{*}magnet")
         if not link and enclosure is not None:
-            link = enclosure.get("url") or enclosure.get("href")
+            candidate = enclosure.get("url") or enclosure.get("href")
+            mime = (enclosure.get("type") or "").lower()
+            if candidate and (not source or mime in ("", "application/x-bittorrent", "application/bittorrent")
+                              or ".torrent" in candidate.lower()):
+                link = candidate
         if not link:
-            link = item.findtext("{*}link")
-            if source and link and not (link.startswith("magnet:") or
-                                        urlsplit(link).path.endswith(".torrent")):
-                link = None
+            anchor = item.find("{*}link")
+            candidate = (anchor.text or anchor.get("href")) if anchor is not None else None
+            candidate = candidate.strip() if candidate else ""
+            url = urljoin(endpoint, candidate)
+            parts = urlsplit(url)
+            if candidate and (not source or candidate.startswith("magnet:") or
+                              parts.path.lower().endswith((".torrent", "/download/"))):
+                link = url
+            elif (query and source and title and parts.hostname == "fosstorrents.com"
+                  and re.fullmatch(r"/(softwares|games|distributions)/[a-z0-9-]+/", parts.path)
+                  and match_rank(query, Result(title, url, source))):
+                project_links[url] = source
+            elif infohash and title:
+                link = magnet_for(title, infohash)
         if title and link:
             indexer = source or item.findtext("{*}indexer") or urlsplit(endpoint).hostname or "Torznab"
             size = item.findtext("{*}size") or (enclosure.get("length") if enclosure is not None else None)
             results.append(Result(title, urljoin(endpoint, link.strip()), indexer,
                                   number(attrs.get("seeders") or item.findtext("{*}seeders")),
-                                  number(size), attrs.get("infohash") or ""))
+                                  number(size), infohash))
+    for project, name in list(project_links.items())[:3]:
+        try:
+            results.extend(foss_project(project, name, query))
+        except (OSError, ValueError):
+            continue
     return results
 
 
-def torznab_search(endpoint, query):
+def magnet_for(title, value):
+    digest = hash_key(value)
+    if not digest:
+        return ""
+    scheme = "btih" if len(digest) == 40 else "btmh"
+    return "magnet:?" + urlencode({"xt": f"urn:{scheme}:{digest}", "dn": title})
+
+
+def torznab_search(endpoint, query, source=None):
     parts = urlsplit(endpoint)
     params = [(key, value) for key, value in parse_qsl(parts.query) if key not in ("q", "t")]
     params.extend([("t", "search"), ("q", query)])
-    url = urlunsplit(parts._replace(query=urlencode(params)))
-    return feed_results(fetch(url), endpoint)
+    path = parts.path.rstrip("/")
+    if path.endswith("/torznab"):
+        path += "/api"
+    url = urlunsplit(parts._replace(path=path, query=urlencode(params)))
+    try:
+        return feed_results(cached_fetch(url), endpoint, source)
+    except (HTTPError, URLError, ET.ParseError, ValueError):
+        if source != "Torlock Torznab":
+            raise
+        mirror = urlsplit(url)._replace(netloc="www.torlock2.com")
+        return feed_results(cached_fetch(urlunsplit(mirror)), endpoint, source)
 
 
-def rss_catalog(name, endpoint):
-    return feed_results(cached_fetch(endpoint), endpoint, name)
+def public_api_search(name, endpoint, query):
+    if name == "Torlock Torznab":
+        return torznab_search(endpoint, query, name)
+    if name == "Knaben API":
+        params = {"q": query, "sf": "title", "s": 70, "o": "seeders"}
+        try:
+            rows = json.loads(cached_fetch(endpoint + "?" + urlencode(params)))["hits"]
+        except (HTTPError, URLError, ValueError, KeyError):
+            body = json.dumps({"query": query, "search_field": "title", "size": 70,
+                               "hide_xxx": True, "hide_unsafe": True}).encode()
+            rows = json.loads(fetch("https://api.knaben.org/v1", body))["hits"]
+    else:
+        params = {"q": query, "size": 70}
+        rows = json.loads(cached_fetch(endpoint + "?" + urlencode(params)))["torrents"]
+    results = []
+    for item in rows:
+        title = item.get("title") or item.get("name")
+        digest = item.get("hash") or item.get("infohash") or item.get("infoHash") or ""
+        if title:
+            link = item.get("magnetUrl") or item.get("magnet") or magnet_for(title, digest)
+            if link and usable(link):
+                results.append(Result(title, link, name, number(item.get("seeders")),
+                                      number(item.get("bytes") or item.get("size_bytes")), digest))
+    return results
+
+
+def rss_catalog(name, endpoint, query=None):
+    try:
+        return feed_results(cached_fetch(endpoint), endpoint, name, query)
+    except (HTTPError, URLError, ET.ParseError, ValueError):
+        parts = urlsplit(endpoint)
+        if not name.startswith("Torlock ·"):
+            raise
+        mirror = urlunsplit(parts._replace(netloc="www.torlock2.com"))
+        return feed_results(cached_fetch(mirror), mirror, name, query)
 
 
 def providers_for(endpoints, feeds, query, use_archive=True):
     providers = [("Internet Archive", archive_search, (query,))] if use_archive else []
     providers.append(("LinuxTracker", linuxtracker_search, (query,)))
     providers.extend((name, foss_search, (name, category, query)) for name, category in FOSS_CATALOGS.items())
-    providers.extend((name, rss_catalog, (name, url)) for name, url in FEEDS.items())
+    providers.extend((name, public_api_search, (name, url, query)) for name, url in PUBLIC_APIS.items())
+    providers.extend((name, rss_catalog, (name, url, query)) for name, url in FEEDS.items())
     providers.extend((name, official_catalog, (name, urls)) for name, urls in OFFICIAL.items())
     providers.extend((f"Torznab {i}", torznab_search, (url, query))
                      for i, url in enumerate(endpoints, 1))
     providers.extend((f"RSS {i} · {urlsplit(url).hostname}", rss_catalog,
-                      (f"RSS {i} · {urlsplit(url).hostname}", url))
+                      (f"RSS {i} · {urlsplit(url).hostname}", url, query))
                      for i, url in enumerate(feeds, 1))
     return providers
 
@@ -570,7 +660,7 @@ class App:
         self.format_filter = tk.StringVar(value=FORMATS[0])
         self.result_detail = tk.StringVar(value="Файлын мэдээллийг харах бол үр дүнгээс сонгоно уу.")
         self.page_name = "Хайлт"
-        root.title(f"{APP_NAME} 3")
+        root.title(f"{APP_NAME} 3.1")
         icon_file = Path(__file__).with_name("rainy-icon.png.b64")
         if icon_file.is_file():
             try:
@@ -688,6 +778,7 @@ class App:
             box = ttk.Combobox(formats, state="readonly", textvariable=variable, values=values, width=17)
             box.pack(side="left", padx=(0, 8))
             box.bind("<<ComboboxSelected>>", lambda _event: self.render_results())
+        ttk.Button(formats, text="Шүүлтүүр цэвэрлэх", command=self.reset_filters).pack(side="left")
         self.result_list = self.table(search, [("Нэр", 330), ("Эх сурвалж", 145),
                                               ("Түгээгч", 75), ("Хэмжээ", 85)])
         self.result_list.bind("<Double-1>", lambda _event: self.download_selected())
@@ -778,8 +869,15 @@ class App:
                 row.title, row.source, row.seeds if row.seeds >= 0 else "—", size_text(row.size)))
         if selected in self.visible_results:
             self.result_list.selection_set(selected)
-        self.match_count.set(f"{len(ordered)} үр дүн")
+        total = len(self.results)
+        self.match_count.set(f"{len(ordered)} / {total} үр дүн" if len(ordered) != total else f"{total} үр дүн")
         self.show_result_detail()
+
+    def reset_filters(self):
+        self.source_filter.set("Бүх эх сурвалж")
+        self.platform_filter.set(PLATFORMS[0])
+        self.format_filter.set(FORMATS[0])
+        self.render_results()
 
     def passes_filters(self, row):
         platform = self.platform_filter.get()
@@ -808,7 +906,7 @@ class App:
         feeds = self.settings.get("feeds", [])
         self.source_table.delete(*self.source_table.get_children())
         for index, (name, _, _) in enumerate(providers_for(endpoints, feeds, "")):
-            kind = ("Албан ёсны" if name in OFFICIAL else "Torznab" if name.startswith("Torznab ")
+            kind = ("Албан ёсны" if name in OFFICIAL else "Torznab" if name.startswith("Torznab ") or name in PUBLIC_APIS
                     else "Нийтийн индекс" if name in ("Internet Archive", "LinuxTracker", *FOSS_CATALOGS) else "RSS")
             state = self.source_states.get(name, "Хүлээгдэж байна" if self.searching else "Бэлэн")
             if name == "Internet Archive" and not self.use_archive.get():
