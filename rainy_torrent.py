@@ -17,6 +17,7 @@ import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 from urllib.parse import parse_qsl, quote, unquote, urlencode, urljoin, urlsplit, urlunsplit
 from urllib.request import Request, urlopen
+from urllib.error import HTTPError, URLError
 import xml.etree.ElementTree as ET
 
 APP_NAME = "RAINY TORRENT"
@@ -29,13 +30,27 @@ OFFICIAL = {
     "Arch Linux": ("https://archlinux.org/download/",),
     "Linux Mint": ("https://linuxmint.com/download.php",),
     "Kali Linux": ("https://cdimage.kali.org/current/",),
+    "Raspberry Pi OS": ("https://www.raspberrypi.com/software/operating-systems/",),
+    "Kubuntu": ("https://cdimage.ubuntu.com/kubuntu/releases/26.04/release/",),
+    "Xubuntu": ("https://cdimage.ubuntu.com/xubuntu/releases/26.04/release/",),
+    "Lubuntu": ("https://cdimage.ubuntu.com/lubuntu/releases/resolute/release/",),
 }
 FEEDS = {
     "FOSS Torrents": "https://fosstorrents.com/feed/torrents.xml",
-    "LinuxTracker": "https://rss.linuxtracker.org/feed.xml",
     "Academic Torrents": "https://academictorrents.com/rss.xml",
 }
-BUILTIN_NAMES = ("Internet Archive", *FEEDS, *OFFICIAL)
+FOSS_CATALOGS = {
+    "FOSS · Програм": "softwares",
+    "FOSS · Тоглоом": "games",
+    "FOSS · Linux / BSD": "distributions",
+}
+BUILTIN_NAMES = ("Internet Archive", "LinuxTracker", *FOSS_CATALOGS, *FEEDS, *OFFICIAL)
+ALIASES = {
+    "amd64": "x64", "x86_64": "x64", "win64": "windows x64",
+    "win32": "windows x86", "win": "windows", "mac": "macos",
+}
+PLATFORMS = ("Бүх платформ", "Windows", "macOS", "Linux")
+FORMATS = ("Бүх төрөл", "Суулгац", "Portable", "Repack", "ISO", "Эх код")
 _CACHE = {}
 _CACHE_LOCK = threading.Lock()
 
@@ -48,6 +63,7 @@ class Result:
     seeds: int = -1
     size: int = -1
     infohash: str = ""
+    detail: str = ""
 
 
 def fetch(url):
@@ -61,7 +77,9 @@ def fetch(url):
 
 
 def words(value):
-    return re.findall(r"[^\W_]+", value.casefold())
+    normalized = re.sub(r"x86[-_]64", "x64", value.casefold())
+    return [item for token in re.findall(r"[^\W_]+", normalized)
+            for item in ALIASES.get(token, token).split()]
 
 
 def number(value):
@@ -114,14 +132,37 @@ def match_rank(query, result):
         return 0
     if wanted == title:
         return 3
+    if result.detail == "foss":
+        project = words(result.title.partition(" · ")[0])
+        if wanted[:len(project)] == project and project:
+            return 2
     width = len(wanted)
     return 2 if any(title[i:i + width] == wanted for i in range(len(title))) else 1
 
 
+def release_version(row):
+    match = re.search(r"(?<![0-9])v?([0-9]{1,4}(?:\.[0-9]{1,4}){1,4})(?![0-9])", row.title)
+    if not match:
+        return (0,) * 5
+    values = tuple(int(piece) for piece in match[1].split("."))
+    return values + (0,) * (5 - len(values))
+
+
+def option_rank(query, row):
+    tokens = set(words(row.title))
+    explicit = {"macos", "linux", "arm64", "arm", "source", "portable", "repack"} & set(words(query))
+    compatible = int(row.source in FOSS_CATALOGS and (
+        ("windows" in tokens and "arm64" not in tokens and "portable" not in tokens)
+        or bool(explicit & tokens)
+    ))
+    upstream = 2 if row.source in OFFICIAL or row.source in FOSS_CATALOGS else 0 if row.source == "Internet Archive" else 1
+    return (-match_rank(query, row), -upstream, -compatible, -max(0, row.seeds),
+            tuple(-n for n in release_version(row)), row.title.casefold(), row.url)
+
+
 def ranked(query, results):
     unique = {}
-    for result in sorted(results, key=lambda row: (-match_rank(query, row), -row.seeds,
-                                                    row.title.casefold(), row.url)):
+    for result in sorted(results, key=lambda row: option_rank(query, row)):
         if not usable(result.url) or not match_rank(query, result):
             continue
         unique.setdefault(result_identity(result), result)
@@ -140,6 +181,124 @@ def archive_search(query):
                               f"https://archive.org/download/{slug}/{slug}_archive.torrent",
                               "Internet Archive"))
     return results
+
+
+class CatalogMarkup(HTMLParser):
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.anchors = []
+        self.href = None
+        self.fragments = []
+        self.heading = []
+        self.in_heading = False
+        self.label = ""
+
+    def handle_starttag(self, tag, attrs):
+        if tag == "h3":
+            self.heading = []
+            self.in_heading = True
+        elif tag == "a":
+            self.href = dict(attrs).get("href")
+            self.fragments = []
+
+    def handle_endtag(self, tag):
+        if tag == "h3" and self.in_heading:
+            self.label = " ".join(" ".join(self.heading).split())
+            self.in_heading = False
+        elif tag == "a" and self.href:
+            self.anchors.append((self.href, " ".join(" ".join(self.fragments).split()), self.label))
+            self.href = None
+
+    def handle_data(self, data):
+        if self.in_heading:
+            self.heading.append(data)
+        if self.href:
+            self.fragments.append(data)
+
+
+def catalog_markup(url):
+    parser = CatalogMarkup()
+    parser.feed(cached_fetch(url).decode("utf-8", errors="replace"))
+    return [(urljoin(url, link), label, heading) for link, label, heading in parser.anchors]
+
+
+def foss_project(page, source, query):
+    project = urlsplit(page).path.strip("/").split("/")[-1].replace("-", " ")
+    results = []
+    for href, _, heading in catalog_markup(page):
+        parts = urlsplit(href)
+        params = dict(parse_qsl(parts.query))
+        if parts.hostname != "fosstorrents.com" or parts.path.rstrip("/") != "/thankyou":
+            continue
+        if params.get("hybrid") != "0" or "id" not in params or not heading:
+            continue
+        row = Result(f"{project.title()} · {heading}", href, source, detail="foss")
+        if match_rank(query, row):
+            results.append(row)
+    return results
+
+
+def foss_search(source, category, query):
+    home = f"https://fosstorrents.com/{category}/"
+    requested = set(words(query))
+    pages = {}
+    for href, caption, _ in catalog_markup(home):
+        part = urlsplit(href)
+        if part.hostname != "fosstorrents.com" or not re.fullmatch(fr"/{category}/[a-z0-9-]+/", part.path):
+            continue
+        slug = part.path.strip("/").split("/")[-1].replace("-", " ")
+        overlap = len(requested & (set(words(slug)) | set(words(caption))))
+        name_overlap = len(requested & set(words(slug)))
+        if overlap and name_overlap:
+            pages[href] = max(pages.get(href, (0, 0)), (name_overlap, overlap))
+    ordered = sorted(pages, key=lambda link: (-pages[link][0], -pages[link][1], link))[:6]
+    if not ordered:
+        project = []
+        for token in words(query):
+            if token in {"windows", "linux", "macos", "portable", "repack", "installer", "x64", "latest"} or token.isdecimal():
+                break
+            project.append(token)
+        if project:
+            slug = "-".join(project[:5])
+            try:
+                return foss_project(urljoin(home, slug + "/"), source, query)
+            except HTTPError as error:
+                if error.code != 404:
+                    raise
+        return []
+    found = []
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        jobs = [pool.submit(foss_project, page, source, query) for page in ordered]
+        for job in as_completed(jobs):
+            try:
+                found.extend(job.result())
+            except (OSError, ValueError):
+                if len(ordered) == 1:
+                    raise
+    return found
+
+
+def linuxtracker_search(query):
+    terms = " ".join(words(query))
+    page = "https://www.linuxtracker.org/torrents/?" + urlencode({"q": terms})
+    results = []
+    for href, label, _ in catalog_markup(page):
+        match = re.fullmatch(r"/torrents/([0-9a-f]{40})/", urlsplit(href).path)
+        if match and label and urlsplit(href).hostname in ("linuxtracker.org", "www.linuxtracker.org"):
+            results.append(Result(label, urljoin(href, "download/"), "LinuxTracker", infohash=match[1]))
+    return results
+
+
+def torrent_metadata(row):
+    if row.detail != "foss":
+        return fetch(row.url)
+    for href, _, _ in catalog_markup(row.url):
+        parts = urlsplit(href)
+        file = dict(parse_qsl(parts.query)).get("file", "")
+        if (parts.hostname == "fosstorrents.com" and parts.path == "/files/download.php"
+                and file.lower().endswith(".torrent")):
+            return fetch(href)
+    raise ValueError("FOSS Torrents torrent файлын холбоос олдсонгүй.")
 
 
 class Links(HTMLParser):
@@ -181,6 +340,8 @@ def catalog_page(name, url):
         if path.lower().endswith(".torrent") and usable(link):
             title = re.sub(r"\.(iso|img|7z|zip)\.torrent$", "", file, flags=re.I)
             title = title.removesuffix(".torrent").replace("linuxmint-", "Linux Mint-")
+            if name == "Raspberry Pi OS":
+                title = f"Raspberry Pi OS {title}"
             results.append(Result(title.replace("-", " "), link, name))
         elif name == "Arch Linux" and re.fullmatch(r"/releng/releases/[0-9.]+/torrent/", path):
             results.append(Result(f"Arch Linux {path.split('/')[3]} x86_64", link, name))
@@ -246,8 +407,10 @@ def rss_catalog(name, endpoint):
     return feed_results(cached_fetch(endpoint), endpoint, name)
 
 
-def providers_for(endpoints, feeds, query):
-    providers = [("Internet Archive", archive_search, (query,))]
+def providers_for(endpoints, feeds, query, use_archive=True):
+    providers = [("Internet Archive", archive_search, (query,))] if use_archive else []
+    providers.append(("LinuxTracker", linuxtracker_search, (query,)))
+    providers.extend((name, foss_search, (name, category, query)) for name, category in FOSS_CATALOGS.items())
     providers.extend((name, rss_catalog, (name, url)) for name, url in FEEDS.items())
     providers.extend((name, official_catalog, (name, urls)) for name, urls in OFFICIAL.items())
     providers.extend((f"Torznab {i}", torznab_search, (url, query))
@@ -258,8 +421,8 @@ def providers_for(endpoints, feeds, query):
     return providers
 
 
-def search_all(query, endpoints=(), feeds=(), progress=None):
-    providers = providers_for(endpoints, feeds, query)
+def search_all(query, endpoints=(), feeds=(), progress=None, use_archive=True):
+    providers = providers_for(endpoints, feeds, query, use_archive)
     found, states = [], {}
     with ThreadPoolExecutor(max_workers=min(18, len(providers))) as executor:
         jobs = {executor.submit(fn, *args): name for name, fn, args in providers}
@@ -269,11 +432,19 @@ def search_all(query, endpoints=(), feeds=(), progress=None):
                 rows = job.result()
                 found.extend(rows)
                 states[name] = len(ranked(query, rows))
-            except (OSError, ValueError, TypeError, KeyError, ET.ParseError):
-                states[name] = None
+            except (OSError, ValueError, TypeError, KeyError, ET.ParseError) as error:
+                states[name] = source_error(error)
             if progress:
                 progress(name, states[name], ranked(query, found))
     return ranked(query, found), states
+
+def source_error(error):
+    if isinstance(error, HTTPError):
+        return f"HTTP {error.code}"
+    if isinstance(error, (TimeoutError, URLError)):
+        return "Холболт амжилтгүй"
+    return "Мэдээлэл уншигдсангүй"
+
 
 def read_json(path, default):
     try:
@@ -380,6 +551,7 @@ class App:
         self.visible_results = {}
         self.source_states = {}
         self.settings = read_json(DATA / "settings.json", {})
+        self.use_archive = tk.BooleanVar(value=self.settings.get("use_archive", True))
         self.folder = tk.StringVar(value=self.settings.get("folder", str(Path.home() / "Downloads" / "RainyTorrent")))
         self.query = tk.StringVar()
         self.status = tk.StringVar(value=(
@@ -394,8 +566,18 @@ class App:
         self.detail_percent = tk.StringVar(value="—")
         self.result_order = tk.StringVar(value="Тохирлоор")
         self.source_filter = tk.StringVar(value="Бүх эх сурвалж")
+        self.platform_filter = tk.StringVar(value=PLATFORMS[0])
+        self.format_filter = tk.StringVar(value=FORMATS[0])
+        self.result_detail = tk.StringVar(value="Файлын мэдээллийг харах бол үр дүнгээс сонгоно уу.")
         self.page_name = "Хайлт"
-        root.title(APP_NAME)
+        root.title(f"{APP_NAME} 3")
+        icon_file = Path(__file__).with_name("rainy-icon.png.b64")
+        if icon_file.is_file():
+            try:
+                self.icon = tk.PhotoImage(data=icon_file.read_text(encoding="ascii").strip())
+                root.iconphoto(True, self.icon)
+            except (OSError, tk.TclError):
+                pass
         root.geometry("1210x795")
         root.minsize(905, 650)
         root.configure(bg="#0b111a")
@@ -445,6 +627,10 @@ class App:
         side = ttk.Frame(root, style="Side.TFrame", padding=(15, 23), width=178)
         side.pack(side="left", fill="y")
         side.pack_propagate(False)
+        if hasattr(self, "icon"):
+            factor = max(1, self.icon.width() // 64)
+            self.nav_icon = self.icon.subsample(factor, factor)
+            ttk.Label(side, image=self.nav_icon, style="Side.TLabel").pack(anchor="w", padx=7, pady=(0, 10))
         ttk.Label(side, text="RAINY\nTORRENT", style="Brand.TLabel", justify="left").pack(anchor="w", padx=9, pady=(3, 27))
         self.nav = {}
         for label in ("Хайлт", "Таталтууд", "Эх сурвалж"):
@@ -464,7 +650,11 @@ class App:
             self.pages[name] = ttk.Frame(main)
 
         search = self.pages["Хайлт"]
-        ttk.Label(search, text="Torrent хайх", style="Title.TLabel").pack(anchor="w")
+        hero = ttk.Frame(search, style="Card.TFrame", padding=(16, 13))
+        hero.pack(fill="x", pady=(0, 10))
+        self.style.configure("Hero.TLabel", background="#142031", foreground="#f1f7fd",
+                             font=("Segoe UI", 26, "bold"))
+        ttk.Label(hero, text="Програм ба torrent хайх", style="Hero.TLabel").pack(anchor="w")
         ttk.Label(search, textvariable=self.status, style="Muted.TLabel", wraplength=660).pack(anchor="w", pady=(5, 15))
         bar = ttk.Frame(search)
         bar.pack(fill="x")
@@ -478,23 +668,32 @@ class App:
         self.auto_button.pack(side="left")
         examples = ttk.Frame(search)
         examples.pack(fill="x", pady=(8, 17))
-        for label, query in (("Ubuntu", "Ubuntu 26.04 desktop"), ("Linux Mint", "Linux Mint Cinnamon"),
-                             ("Debian", "Debian amd64 netinst"), ("Arch Linux", "Arch Linux")):
+        for label, query in (("Blender", "Blender Windows"), ("Krita Portable", "Krita Portable"),
+                             ("LibreOffice", "LibreOffice Windows"), ("Ubuntu", "Ubuntu desktop")):
             ttk.Button(examples, text=label, command=lambda value=query: self.quick_search(value)).pack(side="left", padx=(0, 7))
         filters = ttk.Frame(search)
         filters.pack(fill="x", pady=(0, 8))
         ttk.Label(filters, textvariable=self.match_count, style="Section.TLabel").pack(side="left")
         order = ttk.Combobox(filters, state="readonly", textvariable=self.result_order,
-                             values=("Тохирлоор", "Түгээгчээр", "Хэмжээ ихээс"), width=14)
+                             values=("Тохирлоор", "Шинэ хувилбар", "Түгээгчээр", "Хэмжээ ихээс"), width=14)
         order.pack(side="right")
         order.bind("<<ComboboxSelected>>", lambda _event: self.render_results())
         self.source_combo = ttk.Combobox(filters, state="readonly", textvariable=self.source_filter, width=19,
                                          values=("Бүх эх сурвалж",))
         self.source_combo.pack(side="right", padx=8)
         self.source_combo.bind("<<ComboboxSelected>>", lambda _event: self.render_results())
+        formats = ttk.Frame(search)
+        formats.pack(fill="x", pady=(0, 8))
+        for variable, values in ((self.platform_filter, PLATFORMS), (self.format_filter, FORMATS)):
+            box = ttk.Combobox(formats, state="readonly", textvariable=variable, values=values, width=17)
+            box.pack(side="left", padx=(0, 8))
+            box.bind("<<ComboboxSelected>>", lambda _event: self.render_results())
         self.result_list = self.table(search, [("Нэр", 330), ("Эх сурвалж", 145),
                                               ("Түгээгч", 75), ("Хэмжээ", 85)])
         self.result_list.bind("<Double-1>", lambda _event: self.download_selected())
+        self.result_list.bind("<<TreeviewSelect>>", self.show_result_detail)
+        ttk.Label(search, textvariable=self.result_detail, style="Muted.TLabel",
+                  wraplength=675).pack(anchor="w", pady=(8, 0))
         actions = ttk.Frame(search)
         actions.pack(fill="x", pady=(9, 0))
         ttk.Button(actions, text="Сонгосныг татах", style="Primary.TButton",
@@ -530,8 +729,12 @@ class App:
         ttk.Label(sources, text="Эх сурвалж", style="Title.TLabel").pack(anchor="w")
         ttk.Label(sources, text="Сүүлд хийсэн хайлтын хариу болон олдсон үр дүн.", style="Muted.TLabel").pack(anchor="w", pady=(5, 16))
         self.source_table = self.table(sources, [("Эх сурвалж", 240), ("Төрөл", 150), ("Төлөв", 130), ("Олдсон", 80)])
-        ttk.Button(sources, text="Torznab / RSS нэмэх", style="Primary.TButton",
-                   command=self.configure_sources).pack(anchor="e", pady=(10, 0))
+        source_actions = ttk.Frame(sources)
+        source_actions.pack(fill="x", pady=(10, 0))
+        ttk.Checkbutton(source_actions, text="Internet Archive багтаах", variable=self.use_archive,
+                        command=self.toggle_archive).pack(side="left")
+        ttk.Button(source_actions, text="Torznab / RSS нэмэх", style="Primary.TButton",
+                   command=self.configure_sources).pack(side="right")
         self.show_page("Хайлт")
         self.render_sources()
         self.poll()
@@ -559,9 +762,12 @@ class App:
         if source not in options:
             source = options[0]
             self.source_filter.set(source)
-        ordered = [(index, row) for index, row in enumerate(self.results) if source == options[0] or row.source == source]
+        ordered = [(index, row) for index, row in enumerate(self.results)
+                   if (source == options[0] or row.source == source) and self.passes_filters(row)]
         sort = self.result_order.get()
-        if sort in ("Түгээгчээр", "Хэмжээ ихээс"):
+        if sort == "Шинэ хувилбар":
+            ordered.sort(key=lambda pair: release_version(pair[1]), reverse=True)
+        elif sort in ("Түгээгчээр", "Хэмжээ ихээс"):
             ordered.sort(key=lambda item: -getattr(item[1], "seeds" if sort == "Түгээгчээр" else "size"))
         self.result_list.delete(*self.result_list.get_children())
         self.visible_results.clear()
@@ -573,6 +779,29 @@ class App:
         if selected in self.visible_results:
             self.result_list.selection_set(selected)
         self.match_count.set(f"{len(ordered)} үр дүн")
+        self.show_result_detail()
+
+    def passes_filters(self, row):
+        platform = self.platform_filter.get()
+        format_name = self.format_filter.get()
+        tokens = set(words(f"{row.title} {unquote(urlsplit(row.url).path)}"))
+        platform_tokens = {"Windows": {"windows", "msi", "msix", "exe"},
+                           "macOS": {"macos", "dmg", "darwin"}, "Linux": {"linux", "appimage", "deb", "rpm"}}
+        format_tokens = {"Суулгац": {"installer", "msi", "msix", "setup", "netinst"},
+                         "Portable": {"portable"}, "Repack": {"repack"},
+                         "ISO": {"iso", "netinst", "desktop", "live"},
+                         "Эх код": {"source", "src"}}
+        return ((platform == PLATFORMS[0] or bool(tokens & platform_tokens[platform]))
+                and (format_name == FORMATS[0] or bool(tokens & format_tokens[format_name])))
+
+    def show_result_detail(self, _event=None):
+        selected = self.result_list.selection()
+        row = self.visible_results.get(selected[0]) if selected else None
+        if row:
+            seeders = str(row.seeds) if row.seeds >= 0 else "мэдээлэлгүй"
+            self.result_detail.set(f"{row.title}  ·  {row.source}  ·  Түгээгч {seeders}")
+        else:
+            self.result_detail.set("Файлын мэдээллийг харах бол үр дүнгээс сонгоно уу.")
 
     def render_sources(self):
         endpoints = self.settings.get("endpoints", [])
@@ -580,12 +809,22 @@ class App:
         self.source_table.delete(*self.source_table.get_children())
         for index, (name, _, _) in enumerate(providers_for(endpoints, feeds, "")):
             kind = ("Албан ёсны" if name in OFFICIAL else "Torznab" if name.startswith("Torznab ")
-                    else "Нийтийн индекс" if name == "Internet Archive" else "RSS")
+                    else "Нийтийн индекс" if name in ("Internet Archive", "LinuxTracker", *FOSS_CATALOGS) else "RSS")
             state = self.source_states.get(name, "Хүлээгдэж байна" if self.searching else "Бэлэн")
-            label = "Хариу өгсөн" if isinstance(state, int) else "Хариу алга" if state is None else state
+            if name == "Internet Archive" and not self.use_archive.get():
+                state = "Идэвхгүй"
+            label = ("Үр дүн олдсон" if state else "Тохирох үр дүнгүй") if isinstance(state, int) else state
             self.source_table.insert("", "end", tags=("odd" if index % 2 else "even",),
                                      values=(name, kind, label, state if isinstance(state, int) else "—"))
-        self.source_count.set(f"{len(BUILTIN_NAMES) + len(endpoints) + len(feeds)} эх сурвалж")
+        self.source_count.set(f"{len(BUILTIN_NAMES) + len(endpoints) + len(feeds) - int(not self.use_archive.get())} эх сурвалж")
+
+    def toggle_archive(self):
+        if self.searching:
+            self.use_archive.set(self.settings.get("use_archive", True))
+            return
+        self.settings["use_archive"] = self.use_archive.get()
+        self.save_settings()
+        self.render_sources()
 
     def table(self, parent, headings):
         frame = ttk.Frame(parent)
@@ -677,7 +916,8 @@ class App:
         self.render_results()
         self.search_button.state(["disabled"])
         self.auto_button.state(["disabled"])
-        total = len(providers_for(endpoints, feeds, query))
+        use_archive = self.use_archive.get()
+        total = len(providers_for(endpoints, feeds, query, use_archive))
         self.status.set(f"0 / {total} эх сурвалж хариу өгсөн")
         def progress(name, state, rows):
             self.events.put(("progress", (name, state, rows, total)))
@@ -688,16 +928,19 @@ class App:
             self.results, self.source_states = payload
             self.render_sources()
             self.render_results()
-            failures = sum(state is None for state in self.source_states.values())
+            failures = sum(not isinstance(state, int) for state in self.source_states.values())
             suffix = f" · {failures} эх сурвалж хариу өгсөнгүй" if failures else ""
             self.status.set(f"{total - failures} / {total} эх сурвалж хариу өгсөн{suffix}")
             if automatic:
-                candidates = [row for row in self.results if match_rank(query, row) >= 2]
+                candidates = [row for row in self.results if match_rank(query, row) >= 2
+                              and self.passes_filters(row)]
+                if self.result_order.get() == "Шинэ хувилбар":
+                    candidates.sort(key=release_version, reverse=True)
                 if candidates:
                     self.begin_download(candidates, suffix=suffix)
                 elif self.results:
                     self.status.set("Нэрийн дараалал зөрж байна. Жагсаалтаас сонгоно уу." + suffix)
-        self.work(lambda: search_all(query, endpoints, feeds, progress), done,
+        self.work(lambda: search_all(query, endpoints, feeds, progress, use_archive), done,
                   f"{total} эх сурвалжаас зэрэг хайж байна…")
 
     def download_selected(self):
@@ -735,7 +978,7 @@ class App:
                         if len(payload) > MAX_RESPONSE:
                             raise ValueError("Torrent файл хэт том.")
                     else:
-                        payload = None if row.url.startswith("magnet:") else fetch(row.url)
+                        payload = None if row.url.startswith("magnet:") else torrent_metadata(row)
                     added = self.engine.add(row.title, folder, row.url, payload)
                     return row.title, added
                 except (OSError, RuntimeError, ValueError):
@@ -836,7 +1079,7 @@ class App:
             if event == "progress":
                 name, state, self.results, total = payload
                 self.source_states[name] = state
-                responded = sum(value is not None for value in self.source_states.values())
+                responded = sum(isinstance(value, int) for value in self.source_states.values())
                 self.status.set(f"{responded} / {total} эх сурвалж хариу өгсөн · Хайж байна…")
                 self.render_sources()
                 self.render_results()
