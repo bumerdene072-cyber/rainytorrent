@@ -1,4 +1,5 @@
 """RAINY TORRENT desktop client."""
+from collections import deque
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass
 from base64 import b32decode
@@ -621,6 +622,14 @@ class Engine:
         self.handles[key] = handle
         return True
 
+    def remove(self, key):
+        records = dict(self.records)
+        records.pop(key)
+        write_json(self.directory / "downloads.json", records)
+        self.session.remove_torrent(self.handles[key])
+        self.handles.pop(key)
+        self.records = records
+
     def toggle(self, key):
         record = self.records[key]
         records = {**self.records, key: {**record, "paused": not record["paused"]}}
@@ -670,7 +679,7 @@ class App:
         self.format_filter = tk.StringVar(value=FORMATS[0])
         self.result_detail = tk.StringVar(value="Файлын мэдээллийг харах бол үр дүнгээс сонгоно уу.")
         self.page_name = "Хайлт"
-        root.title(f"{APP_NAME} 3.1")
+        root.title(f"{APP_NAME} 4.0")
         icon_file = Path(__file__).with_name("rainy-icon.png.b64")
         if icon_file.is_file():
             try:
@@ -678,62 +687,71 @@ class App:
                 root.iconphoto(True, self.icon)
             except (OSError, tk.TclError):
                 pass
-        root.geometry("1210x795")
-        root.minsize(905, 650)
-        root.configure(bg="#0b111a")
+        root.geometry("1450x925")
+        root.minsize(1190, 710)
+        root.configure(bg="#eff4fc")
         self.style = ttk.Style(root)
         self.style.theme_use("clam")
-        self.style.configure(".", font=("Segoe UI", 10), background="#0b111a", foreground="#edf4fc")
-        self.style.configure("TFrame", background="#0b111a")
-        self.style.configure("Card.TFrame", background="#142031")
-        self.style.configure("Side.TFrame", background="#101a28")
-        self.style.configure("TLabel", background="#0b111a", foreground="#edf4fc")
-        self.style.configure("Muted.TLabel", foreground="#a4b5c9")
-        self.style.configure("Side.TLabel", background="#101a28", foreground="#b9cbe0")
-        self.style.configure("Brand.TLabel", background="#101a28", foreground="#72efd9", font=("Segoe UI", 15, "bold"))
-        self.style.configure("Title.TLabel", font=("Segoe UI", 28, "bold"))
+        self.style.configure(".", font=("Segoe UI", 10), background="#eff4fc", foreground="#0c1d3b")
+        self.style.configure("TFrame", background="#eff4fc")
+        self.style.configure("Card.TFrame", background="#f9fbff")
+        self.style.configure("Side.TFrame", background="#e8effb")
+        self.style.configure("TLabel", background="#eff4fc", foreground="#0c1d3b")
+        self.style.configure("Muted.TLabel", foreground="#526784")
+        self.style.configure("Side.TLabel", background="#e8effb", foreground="#415978")
+        self.style.configure("Brand.TLabel", background="#e8effb", foreground="#006de8", font=("Segoe UI", 15, "bold"))
+        self.style.configure("Title.TLabel", font=("Segoe UI", 27, "bold"))
+        self.style.configure("Metric.TLabel", font=("Segoe UI", 19, "bold"), background="#f9fbff")
         self.style.configure("Section.TLabel", font=("Segoe UI", 13, "bold"))
-        self.style.configure("Detail.TLabel", background="#142031", foreground="#edf4fc")
-        self.style.configure("DetailTitle.TLabel", background="#142031", foreground="#edf4fc", font=("Segoe UI", 13, "bold"))
-        self.style.configure("Percent.TLabel", background="#142031", foreground="#72efd9", font=("Segoe UI", 22, "bold"))
-        self.style.configure("TButton", padding=(13, 8), background="#213249", foreground="#edf4fc",
-                             borderwidth=0, focuscolor="#72efd9")
-        self.style.map("TButton", background=[("active", "#29425d"), ("disabled", "#172437")],
-                       foreground=[("disabled", "#8094ad")])
-        self.style.configure("Primary.TButton", background="#72efd9", foreground="#092823", font=("Segoe UI", 10, "bold"))
-        self.style.map("Primary.TButton", background=[("active", "#a2faeb"), ("disabled", "#203c40")])
-        self.style.configure("Nav.TButton", anchor="w", background="#101a28")
-        self.style.configure("ActiveNav.TButton", anchor="w", background="#20364a", foreground="#82f4df")
-        self.style.configure("TEntry", fieldbackground="#142031", foreground="#edf4fc", insertcolor="#72efd9",
-                             bordercolor="#304256", lightcolor="#304256", darkcolor="#304256", padding=8)
-        self.style.configure("TCombobox", fieldbackground="#142031", foreground="#edf4fc",
-                             arrowcolor="#72efd9", background="#213249", padding=4)
-        self.style.map("TCombobox", fieldbackground=[("readonly", "#142031")],
-                       foreground=[("readonly", "#edf4fc")])
-        root.option_add("*TCombobox*Listbox.background", "#142031")
-        root.option_add("*TCombobox*Listbox.foreground", "#edf4fc")
-        root.option_add("*TCombobox*Listbox.selectBackground", "#26496a")
-        self.style.configure("Treeview", rowheight=36, background="#131e2e", fieldbackground="#131e2e",
-                             foreground="#edf4fc", borderwidth=0)
-        self.style.configure("Treeview.Heading", background="#22334a", foreground="#d4e6f7",
+        self.style.configure("Detail.TLabel", background="#f9fbff", foreground="#0c1d3b")
+        self.style.configure("DetailTitle.TLabel", background="#f9fbff", foreground="#0c1d3b", font=("Segoe UI", 13, "bold"))
+        self.style.configure("Percent.TLabel", background="#f9fbff", foreground="#006de8", font=("Segoe UI", 22, "bold"))
+        self.style.configure("TButton", padding=(13, 8), background="#e6eefb", foreground="#0c1d3b",
+                             borderwidth=0, focuscolor="#006de8")
+        self.style.map("TButton", background=[("active", "#d6e6fc"), ("disabled", "#edf3fc")],
+                       foreground=[("disabled", "#657b99")])
+        self.style.configure("Primary.TButton", background="#006de8", foreground="#ffffff", font=("Segoe UI", 10, "bold"))
+        self.style.map("Primary.TButton", background=[("active", "#005fce"), ("disabled", "#a9c8ef")])
+        self.style.configure("Nav.TButton", anchor="w", background="#e8effb")
+        self.style.configure("ActiveNav.TButton", anchor="w", background="#0074ee", foreground="#ffffff")
+        self.style.configure("TEntry", fieldbackground="#f9fbff", foreground="#0c1d3b", insertcolor="#006de8",
+                             bordercolor="#c9d9ee", lightcolor="#c9d9ee", darkcolor="#c9d9ee", padding=8)
+        self.style.configure("TCombobox", fieldbackground="#f9fbff", foreground="#0c1d3b",
+                             arrowcolor="#006de8", background="#e6eefb", padding=4)
+        self.style.map("TCombobox", fieldbackground=[("readonly", "#f9fbff")],
+                       foreground=[("readonly", "#0c1d3b")])
+        root.option_add("*TCombobox*Listbox.background", "#f9fbff")
+        root.option_add("*TCombobox*Listbox.foreground", "#0c1d3b")
+        root.option_add("*TCombobox*Listbox.selectBackground", "#cde3ff")
+        self.style.configure("Treeview", rowheight=30, background="#fafcff", fieldbackground="#fafcff",
+                             foreground="#0c1d3b", borderwidth=0)
+        self.style.configure("Treeview.Heading", background="#e9f0fb", foreground="#213753",
                              borderwidth=0, padding=(8, 8), font=("Segoe UI", 10, "bold"))
-        self.style.map("Treeview", background=[("selected", "#26496a")], foreground=[("selected", "#ffffff")])
-        self.style.map("Treeview.Heading", background=[("active", "#2d4964")])
-        self.style.configure("Horizontal.TProgressbar", troughcolor="#26394d", background="#72efd9",
-                             borderwidth=0, lightcolor="#72efd9", darkcolor="#72efd9", thickness=10)
-        self.style.configure("Vertical.TScrollbar", background="#31475e", troughcolor="#131e2e",
-                             arrowcolor="#b7cde1", borderwidth=0)
+        self.style.map("Treeview", background=[("selected", "#cde3ff")], foreground=[("selected", "#082349")])
+        self.style.map("Treeview.Heading", background=[("active", "#dce9fb")])
+        self.style.configure("Horizontal.TProgressbar", troughcolor="#dfe8f5", background="#006de8",
+                             borderwidth=0, lightcolor="#006de8", darkcolor="#006de8", thickness=10)
+        self.style.configure("Vertical.TScrollbar", background="#c5d7f0", troughcolor="#fafcff",
+                             arrowcolor="#425f88", borderwidth=0)
 
         side = ttk.Frame(root, style="Side.TFrame", padding=(15, 23), width=178)
         side.pack(side="left", fill="y")
         side.pack_propagate(False)
+        waves = tk.Canvas(side, width=145, height=112, background="#e8effb", highlightthickness=0)
+        waves.pack(side="bottom", fill="x", pady=(5, 0))
+        waves.create_polygon(0, 72, 45, 62, 92, 32, 145, 6, 145, 112, 0, 112,
+                             fill="#d2e6ff", outline="", smooth=True)
+        waves.create_polygon(0, 96, 62, 85, 111, 56, 145, 39, 145, 112, 0, 112,
+                             fill="#9fcbff", outline="", smooth=True)
+        waves.create_polygon(0, 110, 69, 105, 118, 82, 145, 67, 145, 112,
+                             fill="#58a8fa", outline="", smooth=True)
         if hasattr(self, "icon"):
             factor = max(1, self.icon.width() // 64)
             self.nav_icon = self.icon.subsample(factor, factor)
             ttk.Label(side, image=self.nav_icon, style="Side.TLabel").pack(anchor="w", padx=7, pady=(0, 10))
         ttk.Label(side, text="RAINY\nTORRENT", style="Brand.TLabel", justify="left").pack(anchor="w", padx=9, pady=(3, 27))
         self.nav = {}
-        for label in ("Хайлт", "Таталтууд", "Эх сурвалж"):
+        for label in ("Таталтууд", "Хайлт", "Эх сурвалж", "Статистик", "Тохиргоо", "Тусламж"):
             button = ttk.Button(side, text=label, style="Nav.TButton", command=lambda name=label: self.show_page(name))
             button.pack(fill="x", pady=3)
             self.nav[label] = button
@@ -743,29 +761,32 @@ class App:
         main.pack(side="left", fill="both", expand=True)
         bottom = ttk.Frame(main)
         bottom.pack(side="bottom", fill="x", pady=(12, 0))
-        ttk.Label(bottom, textvariable=self.transfer_stats, foreground="#72efd9").pack(side="right")
+        ttk.Label(bottom, textvariable=self.transfer_stats, foreground="#006de8").pack(side="right")
         ttk.Label(bottom, textvariable=self.download_count, style="Muted.TLabel").pack(side="left")
         self.pages = {}
         for name in self.nav:
             self.pages[name] = ttk.Frame(main)
 
+        global_bar = ttk.Frame(main, style="Card.TFrame", padding=(9, 7))
+        global_bar.pack(fill="x", pady=(0, 11))
+        self.entry = ttk.Entry(global_bar, textvariable=self.query, font=("Segoe UI", 13))
+        self.entry.pack(side="left", fill="x", expand=True)
+        self.entry.bind("<Return>", lambda _event: self.navigate_search())
+        self.search_button = ttk.Button(global_bar, text="Хайх", style="Primary.TButton", command=self.navigate_search)
+        self.search_button.pack(side="left", padx=(7, 0))
+        root.bind("<Control-f>", lambda _event: self.entry.focus_set())
         search = self.pages["Хайлт"]
         hero = ttk.Frame(search, style="Card.TFrame", padding=(16, 13))
         hero.pack(fill="x", pady=(0, 10))
-        self.style.configure("Hero.TLabel", background="#142031", foreground="#f1f7fd",
+        self.style.configure("Hero.TLabel", background="#f9fbff", foreground="#0b224c",
                              font=("Segoe UI", 26, "bold"))
         ttk.Label(hero, text="Програм ба torrent хайх", style="Hero.TLabel").pack(anchor="w")
         ttk.Label(search, textvariable=self.status, style="Muted.TLabel", wraplength=660).pack(anchor="w", pady=(5, 15))
         bar = ttk.Frame(search)
         bar.pack(fill="x")
-        self.entry = ttk.Entry(bar, textvariable=self.query, font=("Segoe UI", 13))
-        self.entry.pack(side="left", fill="x", expand=True)
-        self.entry.bind("<Return>", lambda _event: self.start_search(True))
-        self.search_button = ttk.Button(bar, text="Хайх", command=lambda: self.start_search(False))
-        self.search_button.pack(side="left", padx=7)
         self.auto_button = ttk.Button(bar, text="Хайж татах", style="Primary.TButton",
                                       command=lambda: self.start_search(True))
-        self.auto_button.pack(side="left")
+        self.auto_button.pack(side="right")
         examples = ttk.Frame(search)
         examples.pack(fill="x", pady=(8, 17))
         for label, query in (("Blender", "Blender Windows"), ("Krita Portable", "Krita Portable"),
@@ -803,28 +824,66 @@ class App:
         ttk.Button(actions, text=".torrent нээх", command=self.add_file).pack(side="left", padx=6)
 
         downloads = self.pages["Таталтууд"]
-        ttk.Label(downloads, text="Таталтууд", style="Title.TLabel").pack(anchor="w", pady=(0, 10))
-        details = ttk.Frame(downloads, style="Card.TFrame", padding=16)
-        details.pack(fill="x", pady=(0, 14))
-        ttk.Label(details, textvariable=self.detail_percent, style="Percent.TLabel").pack(side="right", padx=(14, 0), anchor="n")
-        info = ttk.Frame(details, style="Card.TFrame")
-        info.pack(side="left", fill="x", expand=True)
-        ttk.Label(info, textvariable=self.detail_title, style="DetailTitle.TLabel", wraplength=610).pack(anchor="w")
-        self.download_bar = ttk.Progressbar(info, maximum=100)
-        self.download_bar.pack(fill="x", pady=10)
-        ttk.Label(info, textvariable=self.detail_info, style="Detail.TLabel", wraplength=610).pack(anchor="w")
-        self.download_status = tk.StringVar()
-        ttk.Label(downloads, textvariable=self.download_status, style="Muted.TLabel", wraplength=660).pack(anchor="w", pady=(0, 8))
-        self.downloads = self.table(downloads, [("Нэр", 275), ("Явц", 65), ("Хурд", 90), ("Үлдсэн", 70),
-                                                ("Түгээгч", 68), ("Төлөв", 122)])
+        self.metrics = [tk.StringVar(value="—") for _ in range(4)]
+        summary = ttk.Frame(downloads)
+        summary.pack(fill="x", pady=(0, 10))
+        for i, (glyph, title, color) in enumerate((
+            ("↓", "Таталт", "#0076ef"), ("↑", "Илгээх", "#008e55"),
+            ("▤", "Нийт таталт", "#5826dc"), ("✓", "Дууссан", "#52688a"),
+        )):
+            summary.columnconfigure(i, weight=1, uniform="metric")
+            card = ttk.Frame(summary, style="Card.TFrame", padding=(12, 12))
+            card.grid(row=0, column=i, sticky="nsew", padx=(0, 8 if i < 3 else 0))
+            badge = tk.Canvas(card, width=43, height=43, background="#f9fbff", highlightthickness=0)
+            badge.pack(side="left", padx=(0, 9))
+            badge.create_oval(2, 2, 41, 41, fill=color, outline="")
+            badge.create_text(21, 21, text=glyph, fill="white", font=("Segoe UI", 17, "bold"))
+            ttk.Label(card, textvariable=self.metrics[i], style="Metric.TLabel").pack(anchor="w")
+            ttk.Label(card, text=title, style="Detail.TLabel").pack(anchor="w")
+        self.samples = deque(maxlen=3600)
+        self.graph_span = tk.StringVar(value="1 цаг")
+        self.graphs = [self.make_graph(downloads, 110)]
+        toolbar = ttk.Frame(downloads)
+        toolbar.pack(fill="x", pady=(10, 7))
+        self.transfer_filter = "Бүгд"
+        self.transfer_tabs = {}
+        for label in ("Бүгд", "Идэвхтэй", "Дууссан", "Зогссон", "Алдаа"):
+            tab = ttk.Button(toolbar, text=label, command=lambda value=label: self.filter_transfers(value))
+            tab.pack(side="left", padx=(0, 5))
+            self.transfer_tabs[label] = tab
+        self.toggle_button = ttk.Button(toolbar, text="Түр зогсоох", command=self.toggle)
+        self.toggle_button.pack(side="right")
+        ttk.Button(toolbar, text="Хасах", command=self.remove_download).pack(side="right", padx=5)
+        ttk.Button(toolbar, text="+ Magnet", command=self.add_magnet).pack(side="right")
+        self.download_status = tk.StringVar(value="Хайлтаас файл сонгох эсвэл Magnet холбоос нэмнэ үү.")
+        ttk.Label(downloads, textvariable=self.download_status, style="Muted.TLabel").pack(anchor="w")
+
+        body = ttk.Frame(downloads)
+        body.pack(fill="both", expand=True)
+        details = ttk.Frame(body, style="Card.TFrame", padding=13, width=220)
+        details.pack(side="right", fill="y", padx=(9, 0))
+        details.pack_propagate(False)
+        ttk.Label(details, text="Дэлгэрэнгүй", style="DetailTitle.TLabel").pack(anchor="w")
+        if hasattr(self, "nav_icon"):
+            ttk.Label(details, image=self.nav_icon, style="Detail.TLabel").pack(anchor="w", pady=9)
+        ttk.Label(details, textvariable=self.detail_title, style="DetailTitle.TLabel", wraplength=190).pack(anchor="w", pady=(5, 0))
+        self.download_bar = ttk.Progressbar(details, maximum=100)
+        self.download_bar.pack(fill="x", pady=(9, 4))
+        ttk.Label(details, textvariable=self.detail_percent, style="Percent.TLabel").pack(anchor="w")
+        ttk.Label(details, textvariable=self.detail_info, style="Detail.TLabel", wraplength=192, justify="left").pack(anchor="w")
+        ttk.Button(details, text="Хавтас нээх", command=self.open_folder).pack(anchor="w", pady=(9, 0))
+        content = ttk.Frame(body)
+        content.pack(side="left", fill="both", expand=True)
+        self.downloads = self.table(content, [("Нэр", 200), ("Хэмжээ", 72), ("Явц", 60),
+                                              ("Таталт", 84), ("Илгээх", 78), ("Үлдсэн", 70), ("Төлөв", 110)])
         self.downloads.bind("<<TreeviewSelect>>", lambda _event: self.render_transfers())
-        controls = ttk.Frame(downloads)
-        controls.pack(fill="x", pady=(9, 0))
-        self.toggle_button = ttk.Button(controls, text="Түр зогсоох", command=self.toggle)
-        self.toggle_button.pack(side="left")
-        ttk.Button(controls, text="Хавтас нээх", command=self.open_folder).pack(side="left", padx=7)
-        ttk.Button(controls, text="Хадгалах хавтас", command=self.pick_folder).pack(side="right")
-        ttk.Label(downloads, textvariable=self.folder, style="Muted.TLabel", wraplength=690).pack(anchor="w", pady=(7, 0))
+        self.downloads.bind("<Double-1>", lambda _event: self.open_folder())
+        trackers = ttk.Frame(content, style="Card.TFrame", padding=(12, 9))
+        trackers.pack(fill="x", pady=(9, 0))
+        ttk.Label(trackers, text="Сонгосон таталтын tracker", style="DetailTitle.TLabel").pack(anchor="w")
+        self.tracker_text = tk.StringVar(value="Таталт сонгоно уу.")
+        ttk.Label(trackers, textvariable=self.tracker_text, style="Detail.TLabel", wraplength=630,
+                  justify="left").pack(anchor="w", pady=(4, 0))
 
         sources = self.pages["Эх сурвалж"]
         ttk.Label(sources, text="Эх сурвалж", style="Title.TLabel").pack(anchor="w")
@@ -836,9 +895,107 @@ class App:
                         command=self.toggle_archive).pack(side="left")
         ttk.Button(source_actions, text="Torznab / RSS нэмэх", style="Primary.TButton",
                    command=self.configure_sources).pack(side="right")
-        self.show_page("Хайлт")
+        stats = self.pages["Статистик"]
+        ttk.Label(stats, text="Статистик", style="Title.TLabel").pack(anchor="w", pady=(0, 12))
+        self.graphs.append(self.make_graph(stats, 235))
+        ttk.Label(stats, textvariable=self.transfer_stats, style="Section.TLabel").pack(anchor="w", pady=14)
+        ttk.Label(stats, textvariable=self.download_count, style="Muted.TLabel").pack(anchor="w")
+        settings = self.pages["Тохиргоо"]
+        ttk.Label(settings, text="Тохиргоо", style="Title.TLabel").pack(anchor="w", pady=(0, 14))
+        ttk.Label(settings, text="Таталт хадгалах хавтас", style="Section.TLabel").pack(anchor="w")
+        ttk.Label(settings, textvariable=self.folder, wraplength=700).pack(anchor="w", pady=8)
+        ttk.Button(settings, text="Хавтас солих", command=self.pick_folder).pack(anchor="w")
+        ttk.Button(settings, text="Эх сурвалж удирдах", command=lambda: self.show_page("Эх сурвалж")).pack(anchor="w", pady=12)
+        help_page = self.pages["Тусламж"]
+        ttk.Label(help_page, text="Тусламж", style="Title.TLabel").pack(anchor="w", pady=(0, 16))
+        for title, body in (
+            ("Нэрээр хайх", "Дээд талын мөрөнд нэрээ бичээд Хайх товч дарна. Үр дүнгээ шүүгээд татах файлаа сонгоно."),
+            ("Magnet болон torrent", "Magnet холбоосыг Таталтууд хэсэгт нэмнэ. .torrent файлыг Хайлт хэсгээс нээнэ."),
+            ("Эх сурвалж", "RSS болон Torznab хаягийг Эх сурвалж хэсгээс нэмнэ. Хайлтын дараа эх сурвалж бүрийн төлөвийг харна."),
+        ):
+            card = ttk.Frame(help_page, style="Card.TFrame", padding=14)
+            card.pack(fill="x", pady=(0, 8))
+            ttk.Label(card, text=title, style="DetailTitle.TLabel").pack(anchor="w")
+            ttk.Label(card, text=body, style="Detail.TLabel", wraplength=650).pack(anchor="w", pady=(5, 0))
+        self.show_page("Таталтууд")
         self.render_sources()
         self.poll()
+
+    def navigate_search(self):
+        self.show_page("Хайлт")
+        self.start_search(False)
+
+    def make_graph(self, parent, height):
+        panel = ttk.Frame(parent, style="Card.TFrame", padding=(12, 8))
+        panel.pack(fill="x")
+        legend = ttk.Frame(panel, style="Card.TFrame")
+        legend.pack(fill="x")
+        ttk.Label(legend, text="Хурдны график", style="DetailTitle.TLabel").pack(side="left")
+        span = ttk.Combobox(legend, textvariable=self.graph_span, state="readonly", width=9,
+                            values=("1 мин", "5 мин", "15 мин", "1 цаг"))
+        span.pack(side="right")
+        span.bind("<<ComboboxSelected>>", lambda _event: self.render_graphs())
+        for label, color in (("● Илгээх", "#008e55"), ("● Таталт", "#006de8")):
+            ttk.Label(legend, text=label, style="Detail.TLabel", foreground=color).pack(side="right", padx=9)
+        canvas = tk.Canvas(panel, height=height, bg="#f9fbff", highlightthickness=0)
+        canvas.pack(fill="x", pady=(5, 0))
+        canvas.bind("<Configure>", lambda _event: self.draw_graph(canvas))
+        return canvas
+
+    def render_graphs(self):
+        for graph in self.graphs:
+            if graph.winfo_viewable():
+                self.draw_graph(graph)
+
+    def draw_graph(self, canvas):
+        canvas.delete("all")
+        width, height = canvas.winfo_width(), canvas.winfo_height()
+        if width < 70 or height < 30:
+            return
+        span = {"1 мин": 60, "5 мин": 300, "15 мин": 900, "1 цаг": 3600}[self.graph_span.get()]
+        now = monotonic()
+        samples = [row for row in self.samples if row[0] >= now - span]
+        available = min(span, max(30, now - self.samples[0][0])) if self.samples else span
+        left, right, top, bottom = 70, width - 9, 10, height - 13
+        peak = max((max(row[1:]) for row in samples), default=0)
+        peak = max(1024, peak * 1.12)
+        for column in range(13):
+            x = left + (right - left) * column / 12
+            canvas.create_line(x, top, x, bottom, fill="#e8eff9")
+        for row in range(4):
+            y = top + (bottom - top) * row / 3
+            canvas.create_line(left, y, right, y, fill="#dae7f8")
+            canvas.create_text(left - 7, y, text=size_text(peak * (1 - row / 3)) + "/с",
+                               anchor="e", fill="#526784", font=("Segoe UI", 8))
+        if len(samples) < 2:
+            return
+        for index, line, shade in ((1, "#0078ff", "#cfe7ff"), (2, "#09a658", "#daf6e7")):
+            coords = []
+            for stamp, down, up in samples:
+                x = max(left, right - ((now - stamp) / available) * (right - left))
+                y = bottom - (down if index == 1 else up) / peak * (bottom - top)
+                coords.extend((x, y))
+            canvas.create_polygon(coords[0], bottom, *coords, coords[-2], bottom, fill=shade, outline="")
+            canvas.create_line(*coords, fill=line, width=2)
+
+    def filter_transfers(self, value):
+        self.transfer_filter = value
+        self.render_transfers()
+
+    def remove_download(self):
+        selection = self.downloads.selection()
+        if self.busy or not selection:
+            return
+        key = selection[0]
+        if not messagebox.askyesno(APP_NAME, "Таталтыг жагсаалтаас хасах уу? Татсан файл хавтсандаа үлдэнэ.",
+                                   parent=self.root):
+            return
+        try:
+            self.engine.remove(key)
+            self.downloads.delete(key)
+            self.render_transfers()
+        except (OSError, RuntimeError):
+            self.download_status.set("Таталтыг жагсаалтаас хасаж чадсангүй.")
 
     def show_page(self, name):
         for label, page in self.pages.items():
@@ -846,6 +1003,7 @@ class App:
             self.nav[label].configure(style="ActiveNav.TButton" if name == label else "Nav.TButton")
         self.pages[name].pack(fill="both", expand=True)
         self.page_name = name
+        self.render_graphs()
         if name == "Хайлт":
             self.entry.focus_set()
 
@@ -942,8 +1100,8 @@ class App:
         for key, (label, width) in zip(columns, headings):
             tree.heading(key, text=label)
             tree.column(key, width=width, minwidth=60, stretch=key == "0")
-        tree.tag_configure("even", background="#131e2e")
-        tree.tag_configure("odd", background="#172437")
+        tree.tag_configure("even", background="#fafcff")
+        tree.tag_configure("odd", background="#edf3fc")
         scrollbar = ttk.Scrollbar(frame, orient="vertical", command=tree.yview)
         tree.configure(yscrollcommand=scrollbar.set)
         scrollbar.pack(side="right", fill="y")
@@ -953,14 +1111,14 @@ class App:
     def configure_sources(self):
         window = tk.Toplevel(self.root)
         window.title("Хайлтын эх сурвалж нэмэх")
-        window.configure(bg="#0b111a")
+        window.configure(bg="#eff4fc")
         window.transient(self.root)
         window.grab_set()
         fields = {}
         for key, label in (("endpoints", "Torznab API хаяг · Jackett / Prowlarr"), ("feeds", "Torrent RSS / Atom холбоос")):
             ttk.Label(window, text=label).pack(anchor="w", padx=14, pady=(12, 4))
-            field = tk.Text(window, width=68, height=4, bg="#142031", fg="#edf4fc",
-                            insertbackground="#72efd9", borderwidth=0, padx=8, pady=6)
+            field = tk.Text(window, width=68, height=4, bg="#f9fbff", fg="#0c1d3b",
+                            insertbackground="#006de8", borderwidth=0, padx=8, pady=6)
             field.pack(fill="both", expand=True, padx=14, pady=(0, 6))
             field.insert("1.0", "\n".join(self.settings.get(key, [])))
             fields[key] = field
@@ -1098,6 +1256,7 @@ class App:
             prefix = "Таталт эхэллээ" if added else "Таталтын жагсаалтад байна"
             self.status.set(f"{prefix} · {title}" + suffix)
             self.download_status.set(f"{prefix} · {title}" + suffix)
+            self.transfer_filter = "Бүгд"
             self.show_page("Таталтууд")
             self.render_transfers()
             if added:
@@ -1131,8 +1290,10 @@ class App:
         handles = self.engine.handles.copy()
         records = self.engine.records
         selected = self.downloads.selection()
-        selected = selected[0] if selected else next(reversed(handles), None)
-        download_rate = upload_rate = active = 0
+        selected = selected[0] if selected else None
+        download_rate = upload_rate = total_bytes = 0
+        counts = dict.fromkeys(self.transfer_tabs, 0)
+        detail_found = False
         for pos, (key, handle) in enumerate(handles.items()):
             if not handle.is_valid():
                 continue
@@ -1142,8 +1303,10 @@ class App:
             upload_rate += status.upload_payload_rate
             paused = record["paused"]
             done = status.is_seeding or status.is_finished
-            if not paused and not done:
-                active += 1
+            total_bytes += status.total_wanted_done
+            group = "Алдаа" if status.errc.value() else "Дууссан" if done else "Зогссон" if paused else "Идэвхтэй"
+            counts[group] += 1
+            counts["Бүгд"] += 1
             if status.errc.value():
                 state = "Таталтын алдаа"
             elif paused:
@@ -1162,24 +1325,53 @@ class App:
             eta = time_text(remaining / status.download_payload_rate) if remaining and status.download_payload_rate else "—"
             speed = size_text(status.download_payload_rate) + "/с"
             title = status.name or record["name"]
-            values = (title, f"{status.progress:.1%}", speed, eta, status.num_seeds, state)
+            total = size_text(status.total_wanted) if status.has_metadata else "—"
+            upload = size_text(status.upload_payload_rate) + "/с"
+            if self.transfer_filter not in ("Бүгд", group):
+                if self.downloads.exists(key):
+                    self.downloads.delete(key)
+                continue
+            values = (title, total, f"{status.progress:.1%}", speed, upload, eta, state)
             if self.downloads.exists(key):
                 if tuple(map(str, self.downloads.item(key, "values"))) != tuple(map(str, values)):
                     self.downloads.item(key, values=values)
             else:
                 self.downloads.insert("", "end", iid=key, values=values, tags=("odd" if pos % 2 else "even",))
             if key == selected:
+                detail_found = True
                 self.detail_title.set(title)
                 self.detail_percent.set(f"{status.progress:.1%}")
                 self.download_bar.configure(value=100 * status.progress)
-                total = size_text(status.total_wanted) if status.has_metadata else "—"
                 self.detail_info.set(
-                    f"{state}  ·  {size_text(status.total_wanted_done)} / {total}  ·  ↓ {speed}  ·  "
-                    f"Үлдсэн {eta}  ·  {status.num_seeds} түгээгч / {status.num_peers} холболт")
+                    f"{state}\n{size_text(status.total_wanted_done)} / {total}\n\n"
+                    f"↓ Таталт  {speed}\n↑ Илгээх  {upload}\nҮлдсэн  {eta}\n\n"
+                    f"{status.num_seeds} түгээгч · {status.num_peers} холболт")
+                tracker_urls = []
+                for tracker in handle.trackers()[:3]:
+                    parts = urlsplit(tracker["url"])
+                    tracker_urls.append(urlunsplit(parts._replace(query="", fragment="")))
+                self.tracker_text.set("\n".join(tracker_urls) or "Энэ таталтад tracker бүртгэлгүй.")
                 self.toggle_button.configure(text="Үргэлжлүүлэх" if paused else "Түр зогсоох")
-        self.toggle_button.state(["!disabled"] if self.downloads.selection() else ["disabled"])
-        self.download_count.set(f"{active} идэвхтэй таталт")
+        if not detail_found:
+            self.detail_title.set("Таталт сонгоно уу")
+            self.detail_percent.set("—")
+            self.detail_info.set("Явц, хурд, үлдсэн хугацаа энд харагдана.")
+            self.download_bar.configure(value=0)
+            self.tracker_text.set("Таталт сонгоно уу.")
+        self.toggle_button.state(["!disabled"] if detail_found else ["disabled"])
+        for label, button in self.transfer_tabs.items():
+            button.configure(text=f"{label} ({counts[label]})",
+                             style="Primary.TButton" if label == self.transfer_filter else "TButton")
+        for variable, value in zip(self.metrics, (size_text(download_rate) + "/с",
+                                                   size_text(upload_rate) + "/с", size_text(total_bytes),
+                                                   str(counts["Дууссан"]))):
+            variable.set(value)
+        self.download_count.set(f"{counts['Идэвхтэй']} идэвхтэй таталт")
         self.transfer_stats.set(f"↓ {size_text(download_rate)}/с    ↑ {size_text(upload_rate)}/с")
+        now = monotonic()
+        if not self.samples or now - self.samples[-1][0] >= 1:
+            self.samples.append((now, download_rate, upload_rate))
+            self.render_graphs()
 
     def poll(self):
         while not self.events.empty():
