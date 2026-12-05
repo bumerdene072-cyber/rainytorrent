@@ -2,7 +2,7 @@ name: Windows x64
 on:
   push:
     branches: [main]
-    paths: ['rainy_torrent.py', 'requirements.txt', '.github/workflows/windows.yml']
+    paths: ['rainy_torrent.py', 'requirements.txt', 'rainy-icon.png.b64', '.github/workflows/windows.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -15,7 +15,7 @@ jobs:
         with:
           python-version: '3.13'
           architecture: x64
-      - run: python -m pip install -r requirements.txt pyinstaller==6.16.0
+      - run: python -m pip install -r requirements.txt pyinstaller==6.16.0 Pillow
       - run: python -c "import libtorrent, tkinter, rainy_torrent; print(libtorrent.version)"
       - name: Verify desktop views
         run: |
@@ -35,16 +35,51 @@ jobs:
                   app.show_page(page)
                   root.update()
                   assert app.pages[page].winfo_viewable(), page
-              assert len(app.source_table.get_children()) == 9
+              assert len(app.source_table.get_children()) == len(rainy.BUILTIN_NAMES) == 16
+              assert app.icon.width() == 128
               app.results = [rainy.Result("Ubuntu 26.04 Desktop", "https://example.org/test.torrent", "Ubuntu", 25)]
               app.render_results()
               assert len(app.result_list.get_children()) == 1
               root.destroy()
           '@ | Set-Content -Encoding UTF8 smoke.py
           python smoke.py
-      - run: python -m PyInstaller --noconfirm --clean --onefile --windowed --name RAINY-TORRENT --collect-all libtorrent rainy_torrent.py
+      - name: Prepare Windows app icon
+        run: python -c "from base64 import b64decode; from io import BytesIO; from pathlib import Path; from PIL import Image; Image.open(BytesIO(b64decode(Path('rainy-icon.png.b64').read_text()))).convert('RGBA').save('rainy.ico', sizes=[(16,16),(24,24),(32,32),(48,48),(64,64),(128,128)])"
+      - run: python -m PyInstaller --noconfirm --clean --onefile --windowed --name RAINY-TORRENT --icon rainy.ico --add-data "rainy-icon.png.b64:." --collect-all libtorrent rainy_torrent.py
       - uses: actions/upload-artifact@v4
         with:
-          name: RAINY-TORRENT-Windows-x64
+          name: RAINY-TORRENT-3-Windows-x64
           path: dist/RAINY-TORRENT.exe
           if-no-files-found: error
+      - name: Probe live torrent sources
+        continue-on-error: true
+        run: |
+          @'
+          from concurrent.futures import ThreadPoolExecutor
+          import libtorrent as lt
+          import rainy_torrent as rainy
+
+          def foss():
+              rows = rainy.foss_search("FOSS · Software", "softwares", "Blender Windows")
+              assert rows, "FOSS project search returned no files"
+              data = rainy.torrent_metadata(rows[0])
+              assert lt.torrent_info(data).total_size() > 0
+              return len(rows)
+
+          def tracker():
+              results = rainy.linuxtracker_search("Fedora")
+              assert results, "LinuxTracker returned no Fedora matches"
+              return len(results)
+
+          with ThreadPoolExecutor() as pool:
+              checks = {name: pool.submit(fn) for name, fn in [("FOSS", foss), ("LinuxTracker", tracker)]}
+              failures = []
+              for name, job in checks.items():
+                  try:
+                      print(name, "PASS", job.result())
+                  except Exception as error:
+                      print(name, "ERROR", type(error).__name__, str(error))
+                      failures.append(name)
+              assert not failures, failures
+          '@ | Set-Content -Encoding UTF8 sources-smoke.py
+          python sources-smoke.py
