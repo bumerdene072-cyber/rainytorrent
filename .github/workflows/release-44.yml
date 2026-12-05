@@ -1,0 +1,49 @@
+name: Publish RAINY TORRENT 4.4
+on:
+  workflow_dispatch:
+  workflow_run:
+    workflows: [Windows x64, macOS desktop]
+    types: [completed]
+permissions:
+  actions: read
+  contents: write
+concurrency:
+  group: rainy-release-4.4
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.head_sha == 'cff0fd4e259539d3159a0abe7190468a9a48a047'
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      RELEASE_SHA: cff0fd4e259539d3159a0abe7190468a9a48a047
+    steps:
+      - name: Publish verified packages
+        shell: bash
+        run: |
+          set -euo pipefail
+          windows=$(gh run list -w windows.yml -c "$RELEASE_SHA" -s success --json databaseId --jq '.[0].databaseId // empty')
+          macos=$(gh run list -w macos.yml -c "$RELEASE_SHA" -s success --json databaseId --jq '.[0].databaseId // empty')
+          if [[ -z "$windows" || -z "$macos" ]]; then
+            echo "Release waits for the other platform build."
+            exit 0
+          fi
+          if gh release view v4.4 >/dev/null 2>&1; then
+            echo "Release already exists."
+            exit 0
+          fi
+          mkdir windows macos
+          gh run download "$windows" -n RAINY-TORRENT-4.4-Windows-x64 -D windows
+          gh run download "$macos" -n RAINY-TORRENT-4.4-macOS-Apple-Silicon -D macos
+          gh run download "$macos" -n RAINY-TORRENT-4.4-macOS-Intel -D macos
+          (cd windows && zip ../RAINY-TORRENT-4.4-Windows-x64.zip RAINY-TORRENT.exe)
+          printf '%s\n' \
+            'Unified dashboard with integrated torrent search and completion-state fixes.' \
+            'Windows x64 and macOS 15+ for Apple Silicon and Intel.' \
+            'macOS releases are ad-hoc signed and are not Apple-notarized.' > release-notes.md
+          gh release create v4.4 --target "$RELEASE_SHA" --title "RAINY TORRENT 4.4" \
+            --notes-file release-notes.md \
+            RAINY-TORRENT-4.4-Windows-x64.zip \
+            macos/RAINY-TORRENT-4.4-macOS-Apple-Silicon.zip \
+            macos/RAINY-TORRENT-4.4-macOS-Intel.zip
