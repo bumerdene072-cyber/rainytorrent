@@ -40,6 +40,10 @@ jobs:
           python - <<'PY'
           import platform
           import os
+          from pathlib import Path
+          from tempfile import TemporaryDirectory
+          import tkinter as tk
+          import libtorrent
           import rainy_torrent as app
 
           assert platform.machine() == os.environ["MAC_ARCH"]
@@ -53,6 +57,15 @@ jobs:
           assert app.mac_compatible(result("Blender Mac OS X Intel"), arch) == (arch == "x86_64")
           assert app.mac_compatible(result("Blender macOS Apple Silicon"), arch) == (arch == "arm64")
           assert "LinuxTracker" not in {name for name, _, _ in app.providers_for([], [], "Blender", True, arch)}
+          with TemporaryDirectory() as folder:
+              app.DATA = Path(folder)
+              root = tk.Tk()
+              root.withdraw()
+              view = app.App(root, app.Engine(libtorrent, app.DATA))
+              for page in view.pages:
+                  view.show_page(page)
+                  assert view.dashboard.render_image().size == (1536, 1000), page
+              root.destroy()
           PY
       - name: Build macOS app
         run: |
@@ -77,9 +90,9 @@ jobs:
           test "$(lipo -archs "$exe")" = "$MAC_ARCH"
           "$exe" --check-runtime
           codesign --verify --deep --strict "$bundle"
-          ditto -c -k --sequesterRsrc --keepParent "$bundle" "RAINY-TORRENT-4.3-macOS-$MAC_EDITION.zip"
+          ditto -c -k --sequesterRsrc --keepParent "$bundle" "RAINY-TORRENT-4.4-macOS-$MAC_EDITION.zip"
       - uses: actions/upload-artifact@v4
         with:
-          name: RAINY-TORRENT-4.3-macOS-${{ matrix.edition }}
-          path: RAINY-TORRENT-4.3-macOS-${{ matrix.edition }}.zip
+          name: RAINY-TORRENT-4.4-macOS-${{ matrix.edition }}
+          path: RAINY-TORRENT-4.4-macOS-${{ matrix.edition }}.zip
           if-no-files-found: error
