@@ -1,0 +1,25 @@
+name: Windows x64
+on:
+  push:
+    branches: [main]
+    paths: ['rainy_torrent.py', 'requirements.txt', '.github/workflows/windows.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+          architecture: x64
+      - run: python -m pip install -r requirements.txt pyinstaller==6.16.0
+      - run: python -c "import libtorrent, tkinter, rainy_torrent; print(libtorrent.version)"
+      - run: python -m PyInstaller --noconfirm --clean --onefile --windowed --name RAINY-TORRENT --collect-all libtorrent rainy_torrent.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: RAINY-TORRENT-Windows-x64
+          path: dist/RAINY-TORRENT.exe
+          if-no-files-found: error
