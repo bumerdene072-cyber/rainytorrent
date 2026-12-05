@@ -1,6 +1,6 @@
 # RAINY TORRENT 4.3
 
-Нэрээр нь хайж, олдсон torrent-ийг Windows дээр шууд татах Монгол хэлтэй програм. Таталтыг доторх libtorrent хөдөлгүүр гүйцэтгэнэ.
+Нэрээр нь хайж, олдсон torrent-ийг Windows болон macOS дээр шууд татах Монгол хэлтэй програм. Таталтыг доторх libtorrent хөдөлгүүр гүйцэтгэнэ.
 
 Хайлтын мөр, таталтын хэмжүүр, бодит хурдны график, таталтын төлөвийн шүүлтүүр, сонгосон файлын дэлгэрэнгүй мэдээллийг цайвар самбараас удирдана. Бүх боломж нээлттэй. Нэвтрэх бүртгэл шаардахгүй.
 
@@ -15,6 +15,12 @@ py -3.13 -m venv .venv
 .venv\Scripts\python.exe -m pip install -r requirements.txt
 .venv\Scripts\python.exe rainy_torrent.py
 ```
+
+## MacBook дээр ажиллуулах
+
+macOS 15 (Sequoia) буюу түүнээс шинэ системд **Apple Silicon** болон **Intel** багцыг тусад нь гаргана. [GitHub Actions](https://github.com/bumerdene072-cyber/rainytorrent/actions)-оос чипдээ тохирох ZIP-ийг задлаад `RAINY TORRENT.app`-г Applications хавтас руу хуулна. Багц нь ad-hoc гарын үсэгтэй бөгөөд Apple notarization хийгдээгүй.
+
+Mac дээр зөвхөн macOS гэсэн тэмдэглэгээтэй үр дүн гарна. Apple Silicon болон Intel гэж тодорхой заасан үр дүнг тухайн чипээр шүүнэ. Universal болон macOS гэж тэмдэглэсэн ч архитектур заагаагүй үр дүнг харуулна. Шүүлтүүр индексийн гарчиг, холбоосын мэдээлэлд тулгуурладаг.
 
 ## Хэрэглэх
 
