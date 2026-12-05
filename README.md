@@ -1,10 +1,12 @@
-# RAINY TORRENT 3.1
+# RAINY TORRENT 4.0
 
 Нэрээр нь хайж, олдсон torrent-ийг Windows дээр шууд татах Монгол хэлтэй програм. Таталтыг доторх libtorrent хөдөлгүүр гүйцэтгэнэ.
 
+Хайлтын мөр, таталтын хэмжүүр, бодит хурдны график, таталтын төлөвийн шүүлтүүр, сонгосон файлын дэлгэрэнгүй мэдээллийг цайвар самбараас удирдана. Бүх боломж нээлттэй. Нэвтрэх бүртгэл шаардахгүй.
+
 ## Windows дээр ажиллуулах
 
-**Windows x64 програм.** [GitHub Actions](https://github.com/bumerdene072-cyber/rainytorrent/actions) доторх амжилттай Windows build-ийн `RAINY-TORRENT-3.1-Windows-x64` багцыг ZIP-ээс задалж, `RAINY-TORRENT.exe`-г нээнэ.
+**Windows x64 програм.** [GitHub Actions](https://github.com/bumerdene072-cyber/rainytorrent/actions) доторх амжилттай Windows build-ийн `RAINY-TORRENT-4-Windows-x64` багцыг ZIP-ээс задалж, `RAINY-TORRENT.exe`-г нээнэ.
 
 **Эх кодоор.** Python 3.13 x64 суулгаад репозиторийн хавтсанд PowerShell нээнэ.
 
