@@ -734,7 +734,6 @@ class App:
         self.style.configure("Vertical.TScrollbar", background="#c5d7f0", troughcolor="#fafcff",
                              arrowcolor="#425f88", borderwidth=0)
 
-        self.style_chrome()
         side = ttk.Frame(root, style="Side.TFrame", padding=(17, 24), width=224)
         side.pack(side="left", fill="y")
         side.pack_propagate(False)
@@ -838,14 +837,13 @@ class App:
             ("▤", "Нийт таталт", "#5826dc"), ("✓", "Дууссан", "#52688a"),
         )):
             summary.columnconfigure(i, weight=1, uniform="metric")
-            card = ttk.Frame(summary, style="Card.TFrame", padding=(15, 17))
+            card = tk.Canvas(summary, height=87, bg="#eff4fc", highlightthickness=0)
             card.grid(row=0, column=i, sticky="nsew", padx=(0, 8 if i < 3 else 0))
-            badge = tk.Canvas(card, width=43, height=43, background="#f9fbff", highlightthickness=0)
-            badge.pack(side="left", padx=(0, 9))
-            badge.create_oval(2, 2, 41, 41, fill=color, outline="")
-            badge.create_text(21, 21, text=glyph, fill="white", font=("Segoe UI", 17, "bold"))
-            ttk.Label(card, textvariable=self.metrics[i], style="Metric.TLabel").pack(anchor="w")
-            ttk.Label(card, text=title, style="Detail.TLabel").pack(anchor="w")
+            variable = self.metrics[i]
+            def redraw(_event=None, canvas=card, value=variable, symbol=glyph, label=title, tint=color):
+                self.draw_metric(canvas, value.get(), symbol, label, tint)
+            card.bind("<Configure>", redraw)
+            variable.trace_add("write", lambda *_args, draw=redraw: draw())
         self.samples = deque(maxlen=3600)
         self.graph_span = tk.StringVar(value="1 цаг")
         self.graphs = [self.make_graph(downloads, 132)]
@@ -932,44 +930,24 @@ class App:
         self.render_sources()
         self.poll()
 
-    def chrome_image(self, radius, top, bottom, edge):
-        size = radius * 2 + 3
-        image = tk.PhotoImage(width=size, height=size)
-        rgb = lambda color: tuple(bytes.fromhex(color.removeprefix("#")))
-        start, finish = rgb(top), rgb(bottom)
-        for y in range(size):
-            distance = max(radius - y, y - (size - 1 - radius), 0)
-            inset = radius - int(max(0, radius * radius - distance * distance) ** 0.5)
-            tint = "#" + bytes(round(a + (b - a) * y / (size - 1))
-                               for a, b in zip(start, finish)).hex()
-            row = [edge] + [tint] * max(0, size - inset * 2 - 2) + [edge]
-            if y in (0, size - 1):
-                row = [edge] * len(row)
-            image.put("{" + " ".join(row) + "}", to=(inset, y))
-        self.chrome_images.append(image)
-        return image
-
-    def style_chrome(self):
-        self.chrome_images = []
-        surface = self.chrome_image(13, "#ffffff", "#f9fbff", "#d9e5f7")
-        self.style.element_create("Rainy.card", "image", surface, border=14, sticky="nsew")
-        self.style.layout("Card.TFrame", [("Rainy.card", {"sticky": "nsew"})])
-        for style, colors in (
-            ("TButton", ("#ffffff", "#e8effa", "#ceddf1")),
-            ("Primary.TButton", ("#34b9ff", "#0069ec", "#55baff")),
-            ("Nav.TButton", ("#edf3ff", "#e8effb", "#e8effb")),
-            ("ActiveNav.TButton", ("#36c2ff", "#0069ec", "#44b9ff")),
-        ):
-            image = self.chrome_image(11, *colors)
-            active = self.chrome_image(11, colors[1], colors[0], colors[2])
-            disabled = self.chrome_image(11, "#f8faff", "#e9eff8", "#dbe5f3")
-            name = f"Rainy.{style}"
-            self.style.element_create(name, "image", image, ("disabled", disabled),
-                                      ("active", active), border=12, sticky="nsew")
-            self.style.layout(style, [(name, {"sticky": "nsew", "children": [
-                ("Button.focus", {"sticky": "nsew", "children": [
-                    ("Button.padding", {"sticky": "nsew", "children": [
-                        ("Button.label", {"sticky": "nsew"})]})]})]})])
+    def draw_metric(self, canvas, value, glyph, label, color):
+        width, height = canvas.winfo_width(), canvas.winfo_height()
+        if width < 60 or height < 25:
+            return
+        canvas.delete("all")
+        canvas.create_polygon(1, 17, 1, 1, 17, 1, width - 17, 1, width - 2, 1,
+                              width - 2, 17, width - 2, height - 17, width - 2, height - 2,
+                              width - 17, height - 2, 17, height - 2, 1, height - 2,
+                              1, height - 17, smooth=True, splinesteps=22,
+                              fill="#f9fbff", outline="#d5e3f7")
+        y = height / 2
+        canvas.create_oval(16, y - 24, 64, y + 24, fill=color, outline="")
+        canvas.create_oval(22, y - 20, 53, y - 7, fill="#ffffff", outline="", stipple="gray25")
+        canvas.create_text(40, y, text=glyph, fill="white", font=("Segoe UI", 19, "bold"))
+        canvas.create_text(78, y - 9, text=value, anchor="w", fill="#0b224c",
+                           font=("Segoe UI", 18, "bold"))
+        canvas.create_text(79, y + 15, text=label, anchor="w", fill="#526784",
+                           font=("Segoe UI", 10))
 
     def navigate_search(self):
         self.show_page("Хайлт")
@@ -1417,7 +1395,8 @@ class App:
         for variable, value in zip(self.metrics, (size_text(download_rate) + "/с",
                                                    size_text(upload_rate) + "/с", size_text(total_bytes),
                                                    str(counts["Дууссан"]))):
-            variable.set(value)
+            if variable.get() != value:
+                variable.set(value)
         self.download_count.set(f"{counts['Идэвхтэй']} идэвхтэй таталт")
         self.transfer_stats.set(f"↓ {size_text(download_rate)}/с    ↑ {size_text(upload_rate)}/с")
         now = monotonic()
