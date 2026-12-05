@@ -35,7 +35,7 @@ jobs:
                   app.show_page(page)
                   root.update()
                   assert app.pages[page].winfo_viewable(), page
-              assert len(app.source_table.get_children()) == len(rainy.BUILTIN_NAMES) == 16
+              assert len(app.source_table.get_children()) == len(rainy.BUILTIN_NAMES) == 25
               assert app.icon.width() == 128
               app.results = [rainy.Result("Ubuntu 26.04 Desktop", "https://example.org/test.torrent", "Ubuntu", 25)]
               app.render_results()
@@ -48,14 +48,14 @@ jobs:
       - run: python -m PyInstaller --noconfirm --clean --onefile --windowed --name RAINY-TORRENT --icon rainy.ico --add-data "rainy-icon.png.b64:." --collect-all libtorrent rainy_torrent.py
       - uses: actions/upload-artifact@v4
         with:
-          name: RAINY-TORRENT-3-Windows-x64
+          name: RAINY-TORRENT-3.1-Windows-x64
           path: dist/RAINY-TORRENT.exe
           if-no-files-found: error
       - name: Probe live torrent sources
         continue-on-error: true
         run: |
           @'
-          from concurrent.futures import ThreadPoolExecutor
+          from concurrent.futures import ThreadPoolExecutor, as_completed
           import libtorrent as lt
           import rainy_torrent as rainy
 
@@ -72,14 +72,21 @@ jobs:
               return len(results)
 
           with ThreadPoolExecutor() as pool:
-              checks = {name: pool.submit(fn) for name, fn in [("FOSS", foss), ("LinuxTracker", tracker)]}
-              failures = []
-              for name, job in checks.items():
+              probes = [("FOSS catalog", foss), ("LinuxTracker catalog", tracker)]
+              for name, url in rainy.PUBLIC_APIS.items():
+                  probes.append((name, lambda name=name, url=url: len(rainy.public_api_search(name, url, "Ubuntu"))))
+              for name, url in rainy.FEEDS.items():
+                  probes.append((name, lambda name=name, url=url: len(rainy.rss_catalog(name, url))))
+              checks = {pool.submit(fn): name for name, fn in probes}
+              for job in as_completed(checks):
                   try:
-                      print(name, "PASS", job.result())
+                      print("LIVE:", checks[job], job.result())
                   except Exception as error:
-                      print(name, "ERROR", type(error).__name__, str(error))
-                      failures.append(name)
-              assert not failures, failures
+                      print("LIVE:", checks[job], rainy.source_error(error))
+
+          rows, states = rainy.search_all("Ubuntu", use_archive=False)
+          print("ARCHIVE OFF:", {name: value for name, value in states.items()})
+          assert "Internet Archive" not in states
+          assert len({row.source for row in rows}) >= 2, states
           '@ | Set-Content -Encoding UTF8 sources-smoke.py
           python sources-smoke.py
