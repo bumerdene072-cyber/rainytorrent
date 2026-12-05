@@ -30,14 +30,108 @@ def gradient(size, top, bottom):
     return layer.resize((width, height))
 
 
+@lru_cache(maxsize=100)
+def glyph_image(name, size, color):
+    """Rasterize a consistent 24-point icon set without relying on installed symbol fonts."""
+    image = Image.new("RGBA", (96, 96))
+    pen = ImageDraw.Draw(image)
+    def line(points, width=2.1):
+        coords = [(round(x * 4), round(y * 4)) for x, y in points]
+        stroke = max(1, round(width * 4))
+        pen.line(coords, fill=color, width=stroke, joint="curve")
+        r = stroke / 2
+        for x, y in (coords[0], coords[-1]):
+            pen.ellipse((x - r, y - r, x + r, y + r), fill=color)
+    def arc(box, start, end, width=2.1):
+        pen.arc(tuple(v * 4 for v in box), start, end, fill=color, width=round(width * 4))
+    def polygon(points):
+        pen.polygon([(x * 4, y * 4) for x, y in points], fill=color)
+    if name in ("download", "upload"):
+        top, bottom = (3, 15) if name == "download" else (14, 3)
+        line([(12, top), (12, bottom)], 2.5)
+        delta = -4 if name == "download" else 4
+        line([(7, bottom + delta), (12, bottom), (17, bottom + delta)], 2.4)
+        if name == "download":
+            line([(4, 16), (4, 21), (20, 21), (20, 16)], 2.3)
+        else:
+            line([(5, 16), (5, 20)], 2.3)
+            line([(19, 16), (19, 20)], 2.3)
+    elif name == "search":
+        arc((3, 3, 16.5, 16.5), 0, 360, 2.2)
+        line([(15, 15), (21, 21)], 2.4)
+    elif name == "globe":
+        arc((3, 3, 21, 21), 0, 360)
+        arc((8, 3, 16, 21), 0, 360, 1.7)
+        line([(4, 12), (20, 12)], 1.7)
+    elif name == "chart":
+        for x, h in ((4, 7), (11, 15), (18, 11)):
+            pen.rounded_rectangle((x * 4, (21 - h) * 4, (x + 3) * 4, 84), 3, fill=color)
+    elif name == "stack":
+        for y in (5, 10, 15):
+            arc((3, y - 3, 21, y + 4), 7, 173, 2.7)
+            line([(3, y), (3, y + 1)], 2.4)
+            line([(21, y), (21, y + 1)], 2.4)
+    elif name == "check":
+        line([(5, 12), (10, 17), (19, 7)], 2.8)
+    elif name == "pause":
+        line([(8, 5), (8, 19)], 3)
+        line([(16, 5), (16, 19)], 3)
+    elif name == "play":
+        polygon([(7, 4), (20, 12), (7, 20)])
+    elif name == "trash":
+        line([(5, 6), (19, 6)])
+        line([(9, 4), (15, 4)])
+        line([(7, 7), (8, 20), (16, 20), (17, 7)])
+        line([(11, 10), (11, 17)], 1.5)
+        line([(13, 10), (13, 17)], 1.5)
+    elif name in ("plus", "close"):
+        line([(5, 12), (19, 12)] if name == "plus" else [(6, 6), (18, 18)], 2.3)
+        line([(12, 5), (12, 19)] if name == "plus" else [(18, 6), (6, 18)], 2.3)
+    elif name == "more":
+        for x in (5, 12, 19):
+            pen.ellipse(((x-1.7)*4, 41, (x+1.7)*4, 55), fill=color)
+    elif name == "clock":
+        arc((3, 3, 21, 21), 0, 360)
+        line([(12, 7), (12, 12), (16, 14)])
+    elif name == "help":
+        arc((3, 3, 21, 21), 0, 360)
+        arc((8, 7, 16, 13), 185, 413, 1.5)
+        line([(13, 12), (12, 14)], 1.5)
+        pen.ellipse((45, 66, 51, 72), fill=color)
+    elif name == "settings":
+        arc((5, 5, 19, 19), 0, 360, 3)
+        arc((10, 10, 14, 14), 0, 360, 2)
+        for a, b in (((12, 3), (12, 6)), ((12, 18), (12, 21)),
+                     ((3, 12), (6, 12)), ((18, 12), (21, 12)),
+                     ((5, 5), (7, 7)), ((17, 17), (19, 19)),
+                     ((5, 19), (7, 17)), ((17, 7), (19, 5))):
+            line([a,b], 2.4)
+    return image.resize((size, size), Image.Resampling.LANCZOS)
+
+
+def glyph(image, point, name, size=22, color="#39557b"):
+    icon = glyph_image(name, size, color)
+    image.paste(icon, (int(point[0] - size/2), int(point[1] - size/2)), icon)
+
+
+@lru_cache(maxsize=48)
+def round_mask(size, radius):
+    width, height = size
+    drawing = Image.new("L", (width * 3, height * 3))
+    ImageDraw.Draw(drawing).rounded_rectangle((0, 0, width * 3 - 1, height * 3 - 1),
+                                             radius * 3, fill=255)
+    return drawing.resize(size, Image.Resampling.LANCZOS)
+
 def rounded(image, box, top, bottom=None, radius=14, border=None):
     x0, y0, x1, y1 = box
     size = (x1 - x0 + 1, y1 - y0 + 1)
-    mask = Image.new("L", size)
-    ImageDraw.Draw(mask).rounded_rectangle((0, 0, size[0] - 1, size[1] - 1), radius, fill=255)
-    image.paste(gradient(size, top, bottom or top), (x0, y0), mask)
+    dimensions = (size[0] - 2, size[1] - 2)
     if border:
-        ImageDraw.Draw(image).rounded_rectangle(box, radius, outline=border)
+        image.paste(border, box=(x0, y0, x1 + 1, y1 + 1), mask=round_mask(size, radius))
+        image.paste(gradient(dimensions, top, bottom or top), (x0 + 1, y0 + 1),
+                    round_mask(dimensions, max(0, radius - 1)))
+    else:
+        image.paste(gradient(size, top, bottom or top), (x0, y0), round_mask(size, radius))
 
 
 def label(draw, point, value, size=15, bold=False, color=INK, anchor="lm", limit=None):
@@ -59,7 +153,8 @@ def poly_wave(draw, y, color):
     draw.line(points, fill="#e7f4ff", width=1)
 
 
-def line_chart(draw, box, values, peak, color, fill, grid=False):
+def line_chart(image, box, values, peak, color, fill, grid=False):
+    draw = ImageDraw.Draw(image)
     x0, y0, x1, y1 = box
     if grid:
         for x in range(x0, x1 + 1, 46):
@@ -71,7 +166,14 @@ def line_chart(draw, box, values, peak, color, fill, grid=False):
     points = [(x0 + round(i * (x1 - x0) / (len(values) - 1)),
                y1 - round(max(0, min(value / peak, 1)) * (y1 - y0)))
               for i, value in enumerate(values)]
-    draw.polygon([(x0, y1), *points, (x1, y1)], fill=fill)
+    width, height = x1 - x0 + 1, y1 - y0 + 1
+    mask = Image.new("L", (width, height))
+    ImageDraw.Draw(mask).polygon([(0, height - 1),
+                                 *((x - x0, y - y0) for x, y in points),
+                                 (width - 1, height - 1)], fill=255)
+    tone = ImageColor.getrgb(fill)
+    light = "#" + bytes(round(channel * .24 + 255 * .76) for channel in tone).hex()
+    image.paste(gradient((width, height), fill, light), (x0, y0), mask)
     draw.line(points, fill=color, width=2, joint="curve")
 
 
@@ -109,16 +211,15 @@ class Dashboard:
         self.pending = None
         self.counts = {}
         self.hits = []
+        source = Path(__file__).with_name("rainy-icon.png.b64").read_text(encoding="ascii")
+        self.logo = Image.open(BytesIO(base64.b64decode(source))).convert("RGBA")
         try:
             artwork = Path(__file__).with_name("rainy-reference-art.png.b64")
             atlas = Image.open(BytesIO(base64.b64decode(artwork.read_text(encoding="ascii"))))
-            self.logo = atlas.crop((0, 0, 100, 108)).convert("RGB")
             self.wave = atlas.crop((100, 0, 338, 171)).convert("RGB")
             self.bottom_wave = atlas.crop((100, 172, 338, 249)).convert("RGB")
             self.banner = atlas.crop((340, 0, 567, 112)).convert("RGB")
         except (OSError, ValueError):
-            source = Path(__file__).with_name("rainy-icon.png.b64").read_text(encoding="ascii")
-            self.logo = Image.open(BytesIO(base64.b64decode(source))).convert("RGB")
             self.wave = self.bottom_wave = self.banner = None
         self.base = self.make_base()
         self.canvas_entry = self.canvas.create_window(0, 0, window=self.entry, anchor="nw")
@@ -197,26 +298,33 @@ class Dashboard:
         self.offset = 0
         self.app.filter_transfers(name)
 
-    def button(self, image, box, title, action, primary=False, size=15):
+    def button(self, image, box, title, action, primary=False, size=15, icon=None):
         top, bottom, border = ("#33bafb", "#0067ef", "#57baff") if primary else (
             "#ffffff", "#edf2fa", "#d3deef")
         rounded(image, box, top, bottom, 13, border)
         x0, y0, x1, y1 = box
-        label(ImageDraw.Draw(image), ((x0 + x1) // 2, (y0 + y1) // 2), title, size, primary,
-              "white" if primary else "#1b355a", anchor="mm")
+        center = ((x0 + x1) // 2, (y0 + y1) // 2)
+        color = "white" if primary else "#1b355a"
+        if icon:
+            glyph(image, (x0 + 20, center[1]) if title else center, icon, 20, color)
+        if title:
+            label(ImageDraw.Draw(image), (center[0] + (9 if icon else 0), center[1]),
+                  title, size, primary, color, anchor="mm")
         self.hit(box, action)
 
     def make_base(self):
         image = gradient((WIDTH, HEIGHT), "#e8eef9", "#f8faff")
-        shadow = Image.new("RGBA", image.size)
-        draw = ImageDraw.Draw(shadow)
-        for box in ((240, 1, 1533, 958), (263, 199, 1512, 374), (263, 439, 1250, 790),
-                    (1260, 439, 1512, 927), (263, 803, 1250, 927)):
-            draw.rounded_rectangle((box[0], box[1] + 4, box[2], box[3] + 4), 17, fill=(87, 117, 173, 45))
-        image.paste(shadow.filter(ImageFilter.GaussianBlur(8)), (0, 0),
-                    shadow.filter(ImageFilter.GaussianBlur(8)).getchannel("A"))
         rounded(image, (240, 1, 1533, 951), "#f3f6fd", "#eaf0fa", 17, "#ffffff")
         rounded(image, (1, 1, 239, 951), "#f4f7fc", "#e2ecfb", 17, "#b9cce8")
+        shadow = Image.new("RGBA", image.size)
+        pen = ImageDraw.Draw(shadow)
+        shadow_boxes = [(263, 199, 1512, 373), (263, 439, 1250, 790),
+                        (1260, 439, 1512, 927), (263, 803, 1250, 927)]
+        shadow_boxes.extend((263 + i * 314, 89, 564 + i * 314, 184) for i in range(4))
+        for x0, y0, x1, y1 in shadow_boxes:
+            pen.rounded_rectangle((x0, y0 + 3, x1, y1 + 4), 17, fill=(63, 101, 164, 38))
+        shadow = shadow.filter(ImageFilter.GaussianBlur(7))
+        image.paste(shadow, (0, 0), shadow.getchannel("A"))
         draw = ImageDraw.Draw(image)
         if self.wave is not None:
             image.paste(self.wave, (1, 548))
@@ -229,7 +337,8 @@ class Dashboard:
         draw = ImageDraw.Draw(image)
         draw.ellipse((283, 40, 300, 57), outline="#526b91", width=3)
         draw.line((298, 55, 306, 63), fill="#526b91", width=3)
-        image.paste(self.logo.resize((91, 98), Image.Resampling.LANCZOS), (75, 35))
+        logo = self.logo.resize((108, 108), Image.Resampling.LANCZOS)
+        image.paste(logo, (66, 30), logo)
         label(draw, (120, 157), "RAINY", 29, True, "#0a2458", "mm")
         label(draw, (120, 185), "TORRENT", 26, True, "#0741aa", "mm")
         label(draw, (119, 214), "Download More. Faster.", 13, color="#345079", anchor="mm")
@@ -258,17 +367,15 @@ class Dashboard:
         image = self.base.copy()
         draw = ImageDraw.Draw(image)
         self.hits.clear()
-        self.button(image, (1202, 28, 1306, 73), "Хайх", app.navigate_search, True)
-        draw.ellipse((1216, 42, 1227, 53), outline="white", width=2)
-        draw.line((1226, 52, 1231, 57), fill="white", width=2)
-        self.button(image, (1391, 31, 1439, 72), "+", app.add_magnet, size=21)
-        self.button(image, (1463, 31, 1511, 72), "⚙", lambda: app.show_page("Тохиргоо"), size=21)
+        self.button(image, (1202, 28, 1306, 73), "Хайх", app.navigate_search, True, icon="search")
+        self.button(image, (1391, 31, 1439, 72), "", app.add_magnet, icon="plus")
+        self.button(image, (1463, 31, 1511, 72), "", lambda: app.show_page("Тохиргоо"), icon="settings")
         label(draw, (1063, 49), app.format_filter.get(), 15, limit=98)
         label(draw, (1167, 48), "⌄", 18, True)
         self.hit((1045, 29, 1188, 71), self.search_formats)
-        for index, (glyph, name) in enumerate((
-            ("↓", "Таталтууд"), ("○", "Хайлт"), ("⊕", "Эх сурвалж"),
-            ("▥", "Статистик"), ("⚙", "Тохиргоо"), ("?", "Тусламж"),
+        for index, (symbol, name) in enumerate((
+            ("download", "Таталтууд"), ("search", "Хайлт"), ("globe", "Эх сурвалж"),
+            ("chart", "Статистик"), ("settings", "Тохиргоо"), ("help", "Тусламж"),
         )):
             y = 258 + 49 * index
             box = (20, y, 220, y + 45)
@@ -276,14 +383,10 @@ class Dashboard:
                 rounded(image, box, "#3bc5ff", "#0069ef", 15, "#56b8ff")
             self.hit(box, lambda page=name: app.show_page(page))
             color = "#ffffff" if index == 0 else "#344c73"
-            if index == 1:
-                draw.ellipse((38, y + 13, 53, y + 28), outline=color, width=2)
-                draw.line((51, y + 26, 59, y + 34), fill=color, width=3)
-            else:
-                label(draw, (49, y + 23), glyph, 24, True, color, "mm")
+            glyph(image, (49, y + 22), symbol, 25, color)
             label(draw, (81, y + 23), name, 16, index == 0, color)
-        self.button(image, (20, 750, 220, 821), "⚡  Тохиргоо", lambda: app.show_page("Тохиргоо"))
-        label(draw, (30, 905), "RAINY STUDIO  v4.2", 13, color="#284572")
+        self.button(image, (20, 750, 220, 821), "Тохиргоо", lambda: app.show_page("Тохиргоо"), icon="settings")
+        label(draw, (30, 905), "RAINY STUDIO  v4.3", 13, color="#284572")
         label(draw, (30, 927), app.source_count.get(), 13, color=MUTED)
         self.draw_metrics(image)
         self.draw_graph(image)
@@ -305,29 +408,30 @@ class Dashboard:
 
     def draw_metrics(self, image):
         styles = (
-            ("↓", "Таталт", "#009dff", "#d1efff"),
-            ("↑", "Илгээх", "#00ae76", "#d5f7e9"),
-            ("▤", "Нийт таталт", "#5f31f6", "#ece3ff"),
-            ("✓", "Дууссан", "#7d90b4", "#e5edf8"),
+            ("download", "Таталт", "#009dff", "#d1efff"),
+            ("upload", "Илгээх", "#00ae76", "#d5f7e9"),
+            ("stack", "Нийт таталт", "#5f31f6", "#ece3ff"),
+            ("check", "Дууссан", "#7d90b4", "#e5edf8"),
         )
         draw = ImageDraw.Draw(image)
         samples = list(self.app.samples)[-40:]
-        for index, (glyph, title, color, pale) in enumerate(styles):
+        for index, (symbol, title, color, pale) in enumerate(styles):
             x = 263 + index * 314
             rounded(image, (x, 89, x + 301, 184), "#fcfdff", "#edf3fc", 17, "#d7e3f6")
             draw.ellipse((x + 16, 104, x + 76, 164), fill=pale, outline="#d6e7fd")
             draw.ellipse((x + 24, 112, x + 68, 156), fill=color)
-            label(draw, (x + 46, 135), glyph, 27, True, "white", "mm")
+            glyph(image, (x + 46, 135), symbol, 29, "#ffffff")
             label(draw, (x + 100, 126), self.app.metrics[index].get(), 25, True)
             label(draw, (x + 100, 153), title, 15, color=MUTED)
             if index < 2:
                 values = [row[index + 1] for row in samples]
-                line_chart(draw, (x + 196, 144, x + 291, 176), values,
+                line_chart(image, (x + 196, 144, x + 291, 176), values,
                            max(1, max(values, default=0) * 1.15), color, pale)
 
     def draw_graph(self, image):
         draw = ImageDraw.Draw(image)
-        label(draw, (281, 222), "▥  Хурдны график", 18, True)
+        glyph(image, (287, 222), "chart", 20, "#19407b")
+        label(draw, (306, 222), "Хурдны график", 18, True)
         label(draw, (1008, 224), "● Таталт", 14, color=BLUE)
         label(draw, (1096, 224), "● Илгээх", 14, color="#008e5d")
         choices = ("1 цаг", "15 мин", "5 мин", "1 мин")
@@ -346,8 +450,8 @@ class Dashboard:
             label(draw, (338, round(356 - 104 * fraction)), format_bytes(peak * fraction) + "/с",
                   13, color=MUTED, anchor="rm")
         box = (350, 248, 1502, 356)
-        line_chart(draw, box, down, peak, BLUE, "#bddefe", True)
-        line_chart(draw, box, up, peak, "#00b954", "#d1f3e5")
+        line_chart(image, box, down, peak, BLUE, "#bddefe", True)
+        line_chart(image, box, up, peak, "#00b954", "#d1f3e5")
 
     def choose_span(self, value):
         self.app.graph_span.set(value)
@@ -362,11 +466,11 @@ class Dashboard:
             self.button(image, (x, 389, x + width, 428), f"{glyph}  {name} ({self.counts.get(name, 0)})",
                         lambda value=name: self.filter(value), app.transfer_filter == name, 14)
             x += width + 9
-        actions = (("▶", lambda: self.set_paused(False)), ("Ⅱ", lambda: self.set_paused(True)),
-                   ("+", app.add_magnet), ("⌫", app.remove_download), ("···", self.file_menu))
+        actions = (("play", lambda: self.set_paused(False)), ("pause", lambda: self.set_paused(True)),
+                   ("plus", app.add_magnet), ("trash", app.remove_download), ("more", self.file_menu))
         for i, (glyph, action) in enumerate(actions):
             x = 1248 + i * 55
-            self.button(image, (x, 389, x + 45, 428), glyph, action, size=18)
+            self.button(image, (x, 389, x + 45, 428), "", action, icon=glyph)
         rounded(image, (264, 440, 1249, 480), "#f8fafd", "#eef3fa", 13, "#e0e9f7")
         for (x, title) in ((328, "Нэр"), (579, "Хэмжээ"), (648, "Явц"), (781, "Таталт"),
                            (858, "Илгээх"), (932, "Үлдсэн"), (1009, "Төлөв"), (1164, "Үйлдэл")):
@@ -395,10 +499,10 @@ class Dashboard:
             draw.rounded_rectangle((1008, y + 7, 1147, y + 31), 12, fill=fill)
             label(draw, (1016, y + 19), ("✓ " if complete else "● ") + row["state"], 12, color=color, limit=127)
             self.hit((265, y, 1248, y + 37), lambda key=row["key"]: self.select(key))
-            self.button(image, (1165, y + 4, 1195, y + 33), "▶" if row["paused"] else "Ⅱ",
-                        lambda key=row["key"]: self.select(key, app.toggle), size=13)
-            self.button(image, (1201, y + 4, 1231, y + 33), "···",
-                        lambda key=row["key"]: self.select(key, self.file_menu), size=15)
+            self.button(image, (1165, y + 4, 1195, y + 33), "",
+                        lambda key=row["key"]: self.select(key, app.toggle), icon="play" if row["paused"] else "pause")
+            self.button(image, (1201, y + 4, 1231, y + 33), "",
+                        lambda key=row["key"]: self.select(key, self.file_menu), icon="more")
         if not self.rows:
             label(draw, (755, 590), "Таталт байхгүй", 20, True, anchor="mm")
             label(draw, (755, 623), "Нэрээр хайх эсвэл Magnet холбоос нэмнэ үү.", 15, color=MUTED, anchor="mm")
@@ -424,19 +528,20 @@ class Dashboard:
             ImageDraw.Draw(mask).rounded_rectangle((0, 0, 226, 111), 8, fill=255)
             image.paste(self.banner, (1273, 486), mask)
         else:
-            image.paste(self.logo.resize((56, 61), Image.Resampling.LANCZOS), (1358, 509))
+            mark = self.logo.resize((63, 63), Image.Resampling.LANCZOS)
+            image.paste(mark, (1356, 509), mark)
         if row:
             label(draw, (1273, 620), row["title"], 15, True, limit=225)
             label(draw, (1273, 641), row["size"], 14, color=MUTED)
             self.progress(draw, 1273, 656, 179, row["progress"])
             label(draw, (1500, 661), f"{row['progress']:.0%}", 14, True, anchor="rm")
-            for i, (glyph, heading, value, color) in enumerate((
-                ("↓", "Таталт хурд", row["down"], BLUE),
-                ("↑", "Илгээх хурд", row["up"], GREEN),
-                ("◷", "Үлдсэн хугацаа", row["eta"], "#404f73"),
+            for i, (symbol, heading, value, color) in enumerate((
+                ("download", "Таталт хурд", row["down"], BLUE),
+                ("upload", "Илгээх хурд", row["up"], GREEN),
+                ("clock", "Үлдсэн хугацаа", row["eta"], "#404f73"),
             )):
                 y = 690 + i * 44
-                label(draw, (1287, y + 7), glyph, 23, True, color, "mm")
+                glyph(image, (1287, y + 7), symbol, 25, color)
                 label(draw, (1317, y), heading, 13, color=MUTED)
                 label(draw, (1317, y + 18), value, 14, True)
             label(draw, (1273, 834), f"Түгээгч {row['seeds']}  ·  Холболт {row['peers']}", 13, color=MUTED)
