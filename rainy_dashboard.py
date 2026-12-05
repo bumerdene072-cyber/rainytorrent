@@ -3,6 +3,7 @@ import base64
 from functools import lru_cache
 from io import BytesIO
 import os
+import sys
 from pathlib import Path
 from time import monotonic
 import tkinter as tk
@@ -18,6 +19,11 @@ def font(size, bold=False):
     if os.name == "nt":
         folder = Path(os.environ.get("WINDIR", r"C:\Windows")) / "Fonts"
         return ImageFont.truetype(str(folder / ("segoeuib.ttf" if bold else "segoeui.ttf")), size)
+    if sys.platform == "darwin":
+        directory = Path("/System/Library/Fonts")
+        path = directory / "Helvetica.ttc"
+        if path.is_file():
+            return ImageFont.truetype(str(path), size, index=int(bold))
     return ImageFont.truetype("DejaVuSans-Bold.ttf" if bold else "DejaVuSans.ttf", size)
 
 
