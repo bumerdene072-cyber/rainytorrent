@@ -1,6 +1,9 @@
 name: Publish RAINY TORRENT 4.4
 on:
   workflow_dispatch:
+  push:
+    branches: [main]
+    paths: [.github/workflows/release-44.yml]
   workflow_run:
     workflows: [Windows x64, macOS desktop]
     types: [completed]
@@ -12,7 +15,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   publish:
-    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.head_sha == 'cff0fd4e259539d3159a0abe7190468a9a48a047'
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.head_sha == 'cff0fd4e259539d3159a0abe7190468a9a48a047'
     runs-on: ubuntu-latest
     env:
       GH_TOKEN: ${{ github.token }}
