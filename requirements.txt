@@ -1,1 +1,2 @@
 libtorrent==2.0.15
+Pillow>=11,<13
