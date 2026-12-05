@@ -376,6 +376,16 @@ def official_catalog(name, urls):
                 results.extend(job.result())
             except (OSError, ValueError):
                 continue
+    if not results and name == "Raspberry Pi OS":
+        prefix = "https://downloads.raspberrypi.com/"
+        release = "2026-12-05"
+        for folder, suffix, title in (
+            ("raspios_armhf", "", "Desktop"),
+            ("raspios_full_armhf", "-full", "Full"),
+            ("raspios_lite_armhf", "-lite", "Lite"),
+        ):
+            path = f"{folder}/images/{folder}-{release}/{release}-raspios-trixie-armhf{suffix}.img.xz.torrent"
+            results.append(Result(f"Raspberry Pi OS {title} armhf {release}", prefix + path, name))
     if not results:
         raise ValueError("Каталогоос torrent холбоос олдсонгүй.")
     return results
