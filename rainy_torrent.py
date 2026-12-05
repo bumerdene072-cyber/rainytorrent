@@ -21,6 +21,8 @@ from urllib.request import Request, urlopen
 from urllib.error import HTTPError, URLError
 import xml.etree.ElementTree as ET
 
+from rainy_dashboard import Dashboard
+
 APP_NAME = "RAINY TORRENT"
 DATA = Path(os.environ.get("LOCALAPPDATA") or Path.home() / ".local/share") / "RainyTorrent"
 MAX_RESPONSE = 12 * 1024 * 1024
@@ -679,7 +681,7 @@ class App:
         self.format_filter = tk.StringVar(value=FORMATS[0])
         self.result_detail = tk.StringVar(value="Файлын мэдээллийг харах бол үр дүнгээс сонгоно уу.")
         self.page_name = "Хайлт"
-        root.title(f"{APP_NAME} 4.1")
+        root.title(f"{APP_NAME} 4.2")
         icon_file = Path(__file__).with_name("rainy-icon.png.b64")
         if icon_file.is_file():
             try:
@@ -687,8 +689,8 @@ class App:
                 root.iconphoto(True, self.icon)
             except (OSError, tk.TclError):
                 pass
-        root.geometry("1510x960")
-        root.minsize(1190, 710)
+        root.geometry("1536x1000")
+        root.minsize(1000, 650)
         root.configure(bg="#eff4fc")
         self.style = ttk.Style(root)
         self.style.theme_use("clam")
@@ -737,6 +739,7 @@ class App:
         side = ttk.Frame(root, style="Side.TFrame", padding=(17, 24), width=224)
         side.pack(side="left", fill="y")
         side.pack_propagate(False)
+        self.navigation_panel = side
         sidebar_footer = ttk.Frame(side, style="Side.TFrame")
         sidebar_footer.pack(side="bottom", fill="x")
         ttk.Label(sidebar_footer, text="RAINY STUDIO  v4.1", style="Side.TLabel").pack(anchor="w", padx=9)
@@ -763,6 +766,7 @@ class App:
 
         main = ttk.Frame(root, padding=(20, 14, 20, 11))
         main.pack(side="left", fill="both", expand=True)
+        self.page_panel = main
         bottom = ttk.Frame(main)
         bottom.pack(side="bottom", fill="x", pady=(12, 0))
         ttk.Label(bottom, textvariable=self.transfer_stats, foreground="#006de8").pack(side="right")
@@ -779,7 +783,7 @@ class App:
         self.entry.bind("<Return>", lambda _event: self.navigate_search())
         self.search_button = ttk.Button(global_bar, text="Хайх", style="Primary.TButton", command=self.navigate_search)
         self.search_button.pack(side="left", padx=(7, 0))
-        root.bind("<Control-f>", lambda _event: self.entry.focus_set())
+        root.bind("<Control-f>", lambda _event: (self.dashboard.entry if self.page_name == "Таталтууд" else self.entry).focus_set())
         search = self.pages["Хайлт"]
         hero = ttk.Frame(search, style="Card.TFrame", padding=(16, 13))
         hero.pack(fill="x", pady=(0, 10))
@@ -926,6 +930,7 @@ class App:
             card.pack(fill="x", pady=(0, 8))
             ttk.Label(card, text=title, style="DetailTitle.TLabel").pack(anchor="w")
             ttk.Label(card, text=body, style="Detail.TLabel", wraplength=650).pack(anchor="w", pady=(5, 0))
+        self.dashboard = Dashboard(root, self)
         self.show_page("Таталтууд")
         self.render_sources()
         self.poll()
@@ -1026,11 +1031,20 @@ class App:
             self.download_status.set("Таталтыг жагсаалтаас хасаж чадсангүй.")
 
     def show_page(self, name):
+        self.page_name = name
+        if name == "Таталтууд":
+            self.navigation_panel.pack_forget()
+            self.page_panel.pack_forget()
+            self.dashboard.show()
+            return
+        self.dashboard.hide()
+        if not self.navigation_panel.winfo_manager():
+            self.navigation_panel.pack(side="left", fill="y")
+            self.page_panel.pack(side="left", fill="both", expand=True)
         for label, page in self.pages.items():
             page.pack_forget()
             self.nav[label].configure(style="ActiveNav.TButton" if name == label else "Nav.TButton")
         self.pages[name].pack(fill="both", expand=True)
-        self.page_name = name
         self.render_graphs()
         if name == "Хайлт":
             self.entry.focus_set()
@@ -1322,6 +1336,7 @@ class App:
         download_rate = upload_rate = total_bytes = 0
         counts = dict.fromkeys(self.transfer_tabs, 0)
         detail_found = False
+        dashboard_rows = []
         for pos, (key, handle) in enumerate(handles.items()):
             if not handle.is_valid():
                 continue
@@ -1359,6 +1374,11 @@ class App:
                 if self.downloads.exists(key):
                     self.downloads.delete(key)
                 continue
+            dashboard_rows.append({
+                "key": key, "title": title, "size": total, "progress": status.progress,
+                "down": speed, "up": upload, "eta": eta, "state": state, "group": group,
+                "paused": paused, "seeds": status.num_seeds, "peers": status.num_peers,
+            })
             blocks = min(6, max(0, round(status.progress * 6)))
             meter = "━" * blocks + "╌" * (6 - blocks)
             values = (title, total, f"{meter}  {status.progress:.0%}", speed, upload, eta, state)
@@ -1403,6 +1423,7 @@ class App:
         if not self.samples or now - self.samples[-1][0] >= 1:
             self.samples.append((now, download_rate, upload_rate))
             self.render_graphs()
+        self.dashboard.update(dashboard_rows, counts, selected)
 
     def poll(self):
         while not self.events.empty():
