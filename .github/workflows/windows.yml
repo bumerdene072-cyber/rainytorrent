@@ -37,6 +37,20 @@ jobs:
                   assert app.pages[page].winfo_viewable(), page
               assert len(app.source_table.get_children()) == len(rainy.BUILTIN_NAMES) == 25
               assert app.icon.width() == 128
+              assert len(app.pages) == 6 and len(app.metrics) == 4
+              app.show_page("Таталтууд")
+              assert app.page_name == "Таталтууд"
+              magnet = "magnet:?xt=urn:btih:" + "9" * 40 + "&dn=Dashboard-Test"
+              assert engine.add("Dashboard Test", folder, magnet)
+              app.render_transfers()
+              files = app.downloads.get_children()
+              assert len(files) == 1
+              app.downloads.selection_set(files[0])
+              app.render_transfers()
+              assert app.detail_title.get()
+              app.filter_transfers("Дууссан")
+              assert not app.downloads.get_children()
+              engine.remove(files[0])
               app.results = [rainy.Result("Ubuntu 26.04 Desktop", "https://example.org/test.torrent", "Ubuntu", 25)]
               app.render_results()
               assert len(app.result_list.get_children()) == 1
@@ -48,7 +62,7 @@ jobs:
       - run: python -m PyInstaller --noconfirm --clean --onefile --windowed --name RAINY-TORRENT --icon rainy.ico --add-data "rainy-icon.png.b64:." --collect-all libtorrent rainy_torrent.py
       - uses: actions/upload-artifact@v4
         with:
-          name: RAINY-TORRENT-3.1-Windows-x64
+          name: RAINY-TORRENT-4-Windows-x64
           path: dist/RAINY-TORRENT.exe
           if-no-files-found: error
       - name: Probe live torrent sources
