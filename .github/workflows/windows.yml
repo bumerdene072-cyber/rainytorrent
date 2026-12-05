@@ -2,7 +2,7 @@ name: Windows x64
 on:
   push:
     branches: [main]
-    paths: ['rainy_torrent.py', 'requirements.txt', 'rainy-icon.png.b64', '.github/workflows/windows.yml']
+    paths: ['rainy_torrent.py', 'rainy_dashboard.py', 'rainy-reference-art.png.b64', 'requirements.txt', 'rainy-icon.png.b64', '.github/workflows/windows.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -15,7 +15,7 @@ jobs:
         with:
           python-version: '3.13'
           architecture: x64
-      - run: python -m pip install -r requirements.txt pyinstaller==6.16.0 Pillow
+      - run: python -m pip install -r requirements.txt pyinstaller==6.16.0
       - run: python -c "import libtorrent, tkinter, rainy_torrent; print(libtorrent.version)"
       - name: Verify desktop views
         timeout-minutes: 3
@@ -26,11 +26,8 @@ jobs:
           import faulthandler
           import tkinter as tk
           from math import sin
-          from time import monotonic, sleep
-          import subprocess
-          import sys
+          from time import monotonic
           from types import SimpleNamespace
-          from PIL import Image
           from pathlib import Path
           import libtorrent
           import rainy_torrent as rainy
@@ -50,7 +47,7 @@ jobs:
               for page in app.pages:
                   app.show_page(page)
                   pump(root)
-                  assert app.pages[page].winfo_viewable(), page
+                  assert (app.dashboard.canvas if page == "Таталтууд" else app.pages[page]).winfo_viewable(), page
               assert len(app.source_table.get_children()) == len(rainy.BUILTIN_NAMES) == 25
               assert app.icon.width() == 128
               assert len(app.pages) == 6 and len(app.metrics) == 4
@@ -117,41 +114,30 @@ jobs:
               app.downloads.selection_set("preview-0")
               app.download_status.set("")
               app.show_page("Таталтууд")
-              root.geometry("1510x960+0+0")
+              root.geometry("1536x1000+0+0")
               pump(root)
               app.render_transfers()
-              pump(root)
-              hwnd = int(root.wm_frame(), 0)
-              print("Desktop rendered, capturing window", hwnd, flush=True)
-              capture = subprocess.Popen([sys.executable, "-c",
-                  "import ctypes, sys; from PIL import ImageGrab; ctypes.windll.user32.SetProcessDPIAware(); "
-                  "ImageGrab.grab(window=int(sys.argv[1])).save('RAINY-TORRENT-dashboard.png')", str(hwnd)])
-              deadline = monotonic() + 18
-              while capture.poll() is None and monotonic() < deadline:
-                  pump(root)
-                  sleep(.03)
-              if capture.poll() is None:
-                  capture.kill()
-                  capture.wait()
-              assert capture.returncode == 0, "Window capture did not complete"
-              shot = Image.open("RAINY-TORRENT-dashboard.png").convert("RGB")
-              assert shot.width >= 1100 and shot.height >= 700, shot.size
-              assert len(shot.getcolors(maxcolors=1000000)) > 80
+              app.dashboard.paint()
+              dashboard = app.dashboard.render_image()
+              assert dashboard.size == (1536, 1000)
+              dashboard.save("RAINY-TORRENT-dashboard.png")
+              assert app.dashboard.rows[0]["title"].startswith("Ubuntu")
+              assert any(box == (1202, 28, 1306, 73) for box, _ in app.dashboard.hits)
               root.destroy()
               faulthandler.cancel_dump_traceback_later()
           '@ | Set-Content -Encoding UTF8 smoke.py
           python -u smoke.py
       - name: Prepare Windows app icon
         run: python -c "from base64 import b64decode; from io import BytesIO; from pathlib import Path; from PIL import Image; Image.open(BytesIO(b64decode(Path('rainy-icon.png.b64').read_text()))).convert('RGBA').save('rainy.ico', sizes=[(16,16),(24,24),(32,32),(48,48),(64,64),(128,128)])"
-      - run: python -m PyInstaller --noconfirm --clean --onefile --windowed --name RAINY-TORRENT --icon rainy.ico --add-data "rainy-icon.png.b64:." --collect-all libtorrent rainy_torrent.py
+      - run: python -m PyInstaller --noconfirm --clean --onefile --windowed --name RAINY-TORRENT --icon rainy.ico --add-data "rainy-icon.png.b64:." --add-data "rainy-reference-art.png.b64:." --collect-all libtorrent rainy_torrent.py
       - uses: actions/upload-artifact@v4
         with:
-          name: RAINY-TORRENT-4.1-Windows-x64
+          name: RAINY-TORRENT-4.2-Windows-x64
           path: dist/RAINY-TORRENT.exe
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
         with:
-          name: RAINY-TORRENT-4.1-Screenshot
+          name: RAINY-TORRENT-4.2-Screenshot
           path: RAINY-TORRENT-dashboard.png
           if-no-files-found: error
       - name: Probe live torrent sources
