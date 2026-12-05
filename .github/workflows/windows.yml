@@ -47,10 +47,11 @@ jobs:
               for page in app.pages:
                   app.show_page(page)
                   pump(root)
-                  assert (app.dashboard.canvas if page == "Таталтууд" else app.pages[page]).winfo_viewable(), page
+                  assert app.dashboard.canvas.winfo_viewable() and app.page_name == page, page
+                  assert app.dashboard.render_image().size == (1536, 1000), page
               assert len(app.source_table.get_children()) == len(rainy.BUILTIN_NAMES) == 25
               assert app.icon.width() == 256
-              assert len(app.pages) == 6 and len(app.metrics) == 4
+              assert len(app.pages) == 5 and len(app.metrics) == 4
               app.show_page("Таталтууд")
               assert app.page_name == "Таталтууд"
               magnet = "magnet:?xt=urn:btih:" + "9" * 40 + "&dn=Dashboard-Test"
@@ -110,6 +111,15 @@ jobs:
                   down = int((16 + 5 * sin(index * .18) + 3 * sin(index * .49)) * 2**20)
                   up = int((3 + .8 * sin(index * .37)) * 2**20)
                   app.samples.append((t, down, up))
+              # The engine can finish writing before its finished flag is sampled.
+              completed = engine.handles["preview-2"].state
+              completed.is_finished = False
+              completed.is_seeding = False
+              completed.download_payload_rate = 2048
+              assert rainy.transfer_finished(completed)
+              app.filter_transfers("Дууссан")
+              assert len(app.dashboard.rows) == 2
+              assert all(row["state"] == "Дууссан" for row in app.dashboard.rows)
               app.filter_transfers("Бүгд")
               app.downloads.selection_set("preview-0")
               app.download_status.set("")
@@ -121,6 +131,15 @@ jobs:
               dashboard = app.dashboard.render_image()
               assert dashboard.size == (1536, 1000)
               dashboard.save("RAINY-TORRENT-dashboard.png")
+              app.dashboard.search_mode = True
+              app.dashboard.render_image().save("RAINY-TORRENT-Search.png")
+              for page, filename in (("Эх сурвалж", "Sources"), ("Статистик", "Statistics")):
+                  app.show_page(page)
+                  preview = app.dashboard.render_image()
+                  preview.save(f"RAINY-TORRENT-{filename}.png")
+                  assert len(app.dashboard.hits) > 10, page
+              app.show_page("Таталтууд")
+              app.dashboard.render_image()
               assert app.dashboard.rows[0]["title"].startswith("Ubuntu")
               assert any(box == (1202, 28, 1306, 73) for box, _ in app.dashboard.hits)
               root.destroy()
@@ -132,13 +151,13 @@ jobs:
       - run: python -m PyInstaller --noconfirm --clean --onefile --windowed --name RAINY-TORRENT --icon rainy.ico --add-data "rainy-icon.png.b64:." --add-data "rainy-reference-art.png.b64:." --collect-all libtorrent rainy_torrent.py
       - uses: actions/upload-artifact@v4
         with:
-          name: RAINY-TORRENT-4.3-Windows-x64
+          name: RAINY-TORRENT-4.4-Windows-x64
           path: dist/RAINY-TORRENT.exe
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
         with:
-          name: RAINY-TORRENT-4.3-Screenshot
-          path: RAINY-TORRENT-dashboard.png
+          name: RAINY-TORRENT-4.4-Screenshot
+          path: RAINY-TORRENT-*.png
           if-no-files-found: error
       - name: Probe live torrent sources
         env:
