@@ -52,7 +52,8 @@ jobs:
           path: dist/RAINY-TORRENT.exe
           if-no-files-found: error
       - name: Probe live torrent sources
-        continue-on-error: true
+        env:
+          PYTHONIOENCODING: utf-8
         run: |
           @'
           from concurrent.futures import ThreadPoolExecutor, as_completed
