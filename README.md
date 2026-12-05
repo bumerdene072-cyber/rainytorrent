@@ -1,10 +1,10 @@
-# RAINY TORRENT 3
+# RAINY TORRENT 3.1
 
 Нэрээр нь хайж, олдсон torrent-ийг Windows дээр шууд татах Монгол хэлтэй програм. Таталтыг доторх libtorrent хөдөлгүүр гүйцэтгэнэ.
 
 ## Windows дээр ажиллуулах
 
-**Windows x64 програм.** [GitHub Actions](https://github.com/bumerdene072-cyber/rainytorrent/actions) доторх амжилттай Windows build-ийн `RAINY-TORRENT-3-Windows-x64` багцыг ZIP-ээс задалж, `RAINY-TORRENT.exe`-г нээнэ.
+**Windows x64 програм.** [GitHub Actions](https://github.com/bumerdene072-cyber/rainytorrent/actions) доторх амжилттай Windows build-ийн `RAINY-TORRENT-3.1-Windows-x64` багцыг ZIP-ээс задалж, `RAINY-TORRENT.exe`-г нээнэ.
 
 **Эх кодоор.** Python 3.13 x64 суулгаад репозиторийн хавтсанд PowerShell нээнэ.
 
@@ -28,6 +28,8 @@ FOSS Torrents-ийн програм, тоглоом, Linux/BSD каталогт 
 LinuxTracker-т нэрээр хайна. Ubuntu, Debian, Arch Linux, Linux Mint, Kali Linux, Raspberry Pi OS, Kubuntu, Xubuntu, Lubuntu-ийн албан ёсны каталогууд холбогдсон. Нийтийн RSS болон Internet Archive бас багтана. **Эх сурвалж** дэлгэц дээр Internet Archive-г унтрааж, эх сурвалж бүрийн тоо, алдааг тусад нь харж болно.
 
 Repack үр дүн нь нэмсэн Torznab/RSS индексийн агуулгаас хамаарна. Portable болон Repack шүүлтүүр нь үр дүнгийн гарчиг, файлын төрөл дээр тулгуурлана.
+
+Шууд хайлт хийдэг нийтийн API-ууд нь Knaben, Torrents.csv, Torlock Torznab. RSS хэсэгт FOSS Torrents-ийн torrent, програм, тоглоом, түгээлтийн feed, LinuxTracker, Academic Torrents болон Torlock-ийн програм, тоглоомын feed багтана. Агуулга нийтэлдэг RSS нь сүүлийн бичлэгүүдийг хамарна. Зарим албан ёсны эх сурвалж torrent каталогийн HTML хуудас ашигладаг. Хайлтын мөрөнд үр дүн багассан бол **Шүүлтүүр цэвэрлэх** дарж нийт үр дүнг харна.
 
 Нэмэлт индекс хайлтад оруулах бол **Эх сурвалж → Torznab / RSS нэмэх** хэсэгт Jackett эсвэл Prowlarr-ийн бүтэн Torznab API хаяг, эсвэл Torrent RSS/Atom холбоос оруулна. Жишээ:
 
