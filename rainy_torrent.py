@@ -673,6 +673,16 @@ class Engine:
             self.handles[key].resume()
 
 
+def transfer_finished(status):
+    if status.errc.value() or not status.has_metadata:
+        return False
+    if status.is_seeding or status.is_finished:
+        return True
+    if str(status.state) in ("checking_files", "checking_resume_data"):
+        return False
+    return status.total_wanted > 0 and status.total_wanted_done >= status.total_wanted
+
+
 def size_text(size):
     if size < 0:
         return "—"
@@ -707,11 +717,13 @@ class App:
         self.detail_percent = tk.StringVar(value="—")
         self.result_order = tk.StringVar(value="Тохирлоор")
         self.source_filter = tk.StringVar(value="Бүх эх сурвалж")
-        self.platform_filter = tk.StringVar(value="macOS" if MAC_ARCH else PLATFORMS[0])
+        self.platform_choices = ("macOS",) if MAC_ARCH else PLATFORMS
+        self.format_choices = FORMATS
+        self.platform_filter = tk.StringVar(value=self.platform_choices[0])
         self.format_filter = tk.StringVar(value=FORMATS[0])
         self.result_detail = tk.StringVar(value="Файлын мэдээллийг харах бол үр дүнгээс сонгоно уу.")
         self.page_name = "Хайлт"
-        root.title(f"{APP_NAME} 4.3")
+        root.title(f"{APP_NAME} 4.4")
         icon_file = Path(__file__).with_name("rainy-icon.png.b64")
         if icon_file.is_file():
             try:
@@ -719,8 +731,12 @@ class App:
                 root.iconphoto(True, self.icon)
             except (OSError, tk.TclError):
                 pass
-        root.geometry("1536x1000")
-        root.minsize(1000, 650)
+        screen_width, screen_height = root.winfo_screenwidth(), root.winfo_screenheight()
+        width = min(1320, round(screen_width * 0.90), round(screen_height * 0.86 * 1.536))
+        height = round(width / 1.536)
+        left, top = (screen_width - width) // 2, (screen_height - height) // 2
+        root.geometry(f"{width}x{height}+{left}+{top}")
+        root.minsize(min(860, width), min(560, height))
         root.configure(bg="#eff4fc")
         self.style = ttk.Style(root)
         self.style.theme_use("clam")
@@ -787,7 +803,7 @@ class App:
             ttk.Label(side, image=self.nav_icon, style="Side.TLabel").pack(anchor="center", pady=(6, 10))
         ttk.Label(side, text="RAINY\nTORRENT", style="Brand.TLabel", justify="center").pack(anchor="center", pady=(3, 26))
         self.nav = {}
-        for glyph, label in (("↓", "Таталтууд"), ("⌕", "Хайлт"), ("⊕", "Эх сурвалж"),
+        for glyph, label in (("↓", "Таталтууд"), ("⊕", "Эх сурвалж"),
                              ("▥", "Статистик"), ("⚙", "Тохиргоо"), ("?", "Тусламж")):
             button = ttk.Button(side, text=f"{glyph}    {label}", style="Nav.TButton",
                                 command=lambda name=label: self.show_page(name))
@@ -813,8 +829,8 @@ class App:
         self.entry.bind("<Return>", lambda _event: self.navigate_search())
         self.search_button = ttk.Button(global_bar, text="Хайх", style="Primary.TButton", command=self.navigate_search)
         self.search_button.pack(side="left", padx=(7, 0))
-        root.bind("<Control-f>", lambda _event: (self.dashboard.entry if self.page_name == "Таталтууд" else self.entry).focus_set())
-        search = self.pages["Хайлт"]
+        root.bind("<Control-f>", lambda _event: self.dashboard.entry.focus_set())
+        search = ttk.Frame(main)
         hero = ttk.Frame(search, style="Card.TFrame", padding=(16, 13))
         hero.pack(fill="x", pady=(0, 10))
         self.style.configure("Hero.TLabel", background="#f9fbff", foreground="#0b224c",
@@ -988,8 +1004,11 @@ class App:
                            font=("Segoe UI", 10))
 
     def navigate_search(self):
-        self.show_page("Хайлт")
+        self.show_page("Таталтууд")
+        self.dashboard.search_mode = True
+        self.dashboard.page_offsets["Хайлт"] = 0
         self.start_search(False)
+        self.dashboard.schedule()
 
     def make_graph(self, parent, height):
         panel = ttk.Frame(parent, style="Card.TFrame", padding=(12, 8))
@@ -1065,27 +1084,15 @@ class App:
 
     def show_page(self, name):
         self.page_name = name
-        if name == "Таталтууд":
-            self.navigation_panel.pack_forget()
-            self.page_panel.pack_forget()
-            self.dashboard.show()
-            return
-        self.dashboard.hide()
-        if not self.navigation_panel.winfo_manager():
-            self.navigation_panel.pack(side="left", fill="y")
-            self.page_panel.pack(side="left", fill="both", expand=True)
-        for label, page in self.pages.items():
-            page.pack_forget()
-            self.nav[label].configure(style="ActiveNav.TButton" if name == label else "Nav.TButton")
-        self.pages[name].pack(fill="both", expand=True)
-        self.render_graphs()
-        if name == "Хайлт":
-            self.entry.focus_set()
+        self.dashboard.search_mode = False
+        self.navigation_panel.pack_forget()
+        self.page_panel.pack_forget()
+        self.dashboard.show()
 
     def quick_search(self, query):
         if not self.busy and not self.searching:
             self.query.set(query)
-            self.start_search(False)
+            self.navigate_search()
 
     def render_results(self):
         current = self.result_list.selection()
@@ -1115,6 +1122,8 @@ class App:
         total = len(self.results)
         self.match_count.set(f"{len(ordered)} / {total} үр дүн" if len(ordered) != total else f"{total} үр дүн")
         self.show_result_detail()
+        if hasattr(self, "dashboard"):
+            self.dashboard.schedule()
 
     def reset_filters(self):
         self.source_filter.set("Бүх эх сурвалж")
@@ -1160,6 +1169,8 @@ class App:
             self.source_table.insert("", "end", tags=("odd" if index % 2 else "even",),
                                      values=(name, kind, label, state if isinstance(state, int) else "—"))
         self.source_count.set(f"{len(providers) - int(not self.use_archive.get())} эх сурвалж")
+        if hasattr(self, "dashboard"):
+            self.dashboard.schedule()
 
     def toggle_archive(self):
         if self.searching:
@@ -1247,7 +1258,7 @@ class App:
             return
         if not words(query):
             self.status.set("Хайх нэрээ оруулна уу.")
-            self.entry.focus_set()
+            self.dashboard.entry.focus_set()
             return
         endpoints = self.settings.get("endpoints", [])
         feeds = self.settings.get("feeds", [])
@@ -1377,20 +1388,22 @@ class App:
                 continue
             status = handle.status()
             record = records[key]
-            download_rate += status.download_payload_rate
             upload_rate += status.upload_payload_rate
             paused = record["paused"]
-            done = status.is_seeding or status.is_finished
+            done = transfer_finished(status)
+            current_download = 0 if done else status.download_payload_rate
+            progress = 1.0 if done else status.progress
+            download_rate += current_download
             total_bytes += status.total_wanted_done
             group = "Алдаа" if status.errc.value() else "Дууссан" if done else "Зогссон" if paused else "Идэвхтэй"
             counts[group] += 1
             counts["Бүгд"] += 1
             if status.errc.value():
                 state = "Таталтын алдаа"
-            elif paused:
-                state = "Түр зогссон"
             elif done:
                 state = "Дууссан"
+            elif paused:
+                state = "Түр зогссон"
             elif not status.has_metadata:
                 state = "Мэдээлэл хүлээж буй"
             elif str(status.state) in ("checking_files", "checking_resume_data"):
@@ -1401,7 +1414,7 @@ class App:
                 state = "Түгээгч хайж буй"
             remaining = max(0, status.total_wanted - status.total_wanted_done)
             eta = time_text(remaining / status.download_payload_rate) if remaining and status.download_payload_rate else "—"
-            speed = size_text(status.download_payload_rate) + "/с"
+            speed = size_text(current_download) + "/с"
             title = status.name or record["name"]
             total = size_text(status.total_wanted) if status.has_metadata else "—"
             upload = size_text(status.upload_payload_rate) + "/с"
@@ -1410,13 +1423,13 @@ class App:
                     self.downloads.delete(key)
                 continue
             dashboard_rows.append({
-                "key": key, "title": title, "size": total, "progress": status.progress,
+                "key": key, "title": title, "size": total, "progress": progress,
                 "down": speed, "up": upload, "eta": eta, "state": state, "group": group,
                 "paused": paused, "seeds": status.num_seeds, "peers": status.num_peers,
             })
-            blocks = min(6, max(0, round(status.progress * 6)))
+            blocks = min(6, max(0, round(progress * 6)))
             meter = "━" * blocks + "╌" * (6 - blocks)
-            values = (title, total, f"{meter}  {status.progress:.0%}", speed, upload, eta, state)
+            values = (title, total, f"{meter}  {progress:.0%}", speed, upload, eta, state)
             if self.downloads.exists(key):
                 if tuple(map(str, self.downloads.item(key, "values"))) != tuple(map(str, values)):
                     self.downloads.item(key, values=values)
@@ -1425,8 +1438,8 @@ class App:
             if key == selected:
                 detail_found = True
                 self.detail_title.set(title)
-                self.detail_percent.set(f"{status.progress:.1%}")
-                self.download_bar.configure(value=100 * status.progress)
+                self.detail_percent.set(f"{progress:.1%}")
+                self.download_bar.configure(value=100 * progress)
                 self.detail_info.set(
                     f"{state}\n{size_text(status.total_wanted_done)} / {total}\n\n"
                     f"↓ Таталт  {speed}\n↑ Илгээх  {upload}\nҮлдсэн  {eta}\n\n"
