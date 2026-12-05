@@ -49,7 +49,7 @@ jobs:
                   pump(root)
                   assert (app.dashboard.canvas if page == "Таталтууд" else app.pages[page]).winfo_viewable(), page
               assert len(app.source_table.get_children()) == len(rainy.BUILTIN_NAMES) == 25
-              assert app.icon.width() == 128
+              assert app.icon.width() == 256
               assert len(app.pages) == 6 and len(app.metrics) == 4
               app.show_page("Таталтууд")
               assert app.page_name == "Таталтууд"
@@ -128,16 +128,16 @@ jobs:
           '@ | Set-Content -Encoding UTF8 smoke.py
           python -u smoke.py
       - name: Prepare Windows app icon
-        run: python -c "from base64 import b64decode; from io import BytesIO; from pathlib import Path; from PIL import Image; Image.open(BytesIO(b64decode(Path('rainy-icon.png.b64').read_text()))).convert('RGBA').save('rainy.ico', sizes=[(16,16),(24,24),(32,32),(48,48),(64,64),(128,128)])"
+        run: python -c "from base64 import b64decode; from io import BytesIO; from pathlib import Path; from PIL import Image; Image.open(BytesIO(b64decode(Path('rainy-icon.png.b64').read_text()))).convert('RGBA').save('rainy.ico', sizes=[(16,16),(24,24),(32,32),(48,48),(64,64),(128,128),(256,256)])"
       - run: python -m PyInstaller --noconfirm --clean --onefile --windowed --name RAINY-TORRENT --icon rainy.ico --add-data "rainy-icon.png.b64:." --add-data "rainy-reference-art.png.b64:." --collect-all libtorrent rainy_torrent.py
       - uses: actions/upload-artifact@v4
         with:
-          name: RAINY-TORRENT-4.2-Windows-x64
+          name: RAINY-TORRENT-4.3-Windows-x64
           path: dist/RAINY-TORRENT.exe
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
         with:
-          name: RAINY-TORRENT-4.2-Screenshot
+          name: RAINY-TORRENT-4.3-Screenshot
           path: RAINY-TORRENT-dashboard.png
           if-no-files-found: error
       - name: Probe live torrent sources
