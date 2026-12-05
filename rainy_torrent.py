@@ -679,7 +679,7 @@ class App:
         self.format_filter = tk.StringVar(value=FORMATS[0])
         self.result_detail = tk.StringVar(value="Файлын мэдээллийг харах бол үр дүнгээс сонгоно уу.")
         self.page_name = "Хайлт"
-        root.title(f"{APP_NAME} 4.0")
+        root.title(f"{APP_NAME} 4.1")
         icon_file = Path(__file__).with_name("rainy-icon.png.b64")
         if icon_file.is_file():
             try:
@@ -687,7 +687,7 @@ class App:
                 root.iconphoto(True, self.icon)
             except (OSError, tk.TclError):
                 pass
-        root.geometry("1450x925")
+        root.geometry("1510x960")
         root.minsize(1190, 710)
         root.configure(bg="#eff4fc")
         self.style = ttk.Style(root)
@@ -699,7 +699,7 @@ class App:
         self.style.configure("TLabel", background="#eff4fc", foreground="#0c1d3b")
         self.style.configure("Muted.TLabel", foreground="#526784")
         self.style.configure("Side.TLabel", background="#e8effb", foreground="#415978")
-        self.style.configure("Brand.TLabel", background="#e8effb", foreground="#006de8", font=("Segoe UI", 15, "bold"))
+        self.style.configure("Brand.TLabel", background="#e8effb", foreground="#006de8", font=("Segoe UI", 20, "bold"))
         self.style.configure("Title.TLabel", font=("Segoe UI", 27, "bold"))
         self.style.configure("Metric.TLabel", font=("Segoe UI", 19, "bold"), background="#f9fbff")
         self.style.configure("Section.TLabel", font=("Segoe UI", 13, "bold"))
@@ -734,30 +734,35 @@ class App:
         self.style.configure("Vertical.TScrollbar", background="#c5d7f0", troughcolor="#fafcff",
                              arrowcolor="#425f88", borderwidth=0)
 
-        side = ttk.Frame(root, style="Side.TFrame", padding=(15, 23), width=178)
+        self.style_chrome()
+        side = ttk.Frame(root, style="Side.TFrame", padding=(17, 24), width=224)
         side.pack(side="left", fill="y")
         side.pack_propagate(False)
-        waves = tk.Canvas(side, width=145, height=112, background="#e8effb", highlightthickness=0)
-        waves.pack(side="bottom", fill="x", pady=(5, 0))
-        waves.create_polygon(0, 72, 45, 62, 92, 32, 145, 6, 145, 112, 0, 112,
-                             fill="#d2e6ff", outline="", smooth=True)
-        waves.create_polygon(0, 96, 62, 85, 111, 56, 145, 39, 145, 112, 0, 112,
-                             fill="#9fcbff", outline="", smooth=True)
-        waves.create_polygon(0, 110, 69, 105, 118, 82, 145, 67, 145, 112,
-                             fill="#58a8fa", outline="", smooth=True)
+        sidebar_footer = ttk.Frame(side, style="Side.TFrame")
+        sidebar_footer.pack(side="bottom", fill="x")
+        ttk.Label(sidebar_footer, text="RAINY STUDIO  v4.1", style="Side.TLabel").pack(anchor="w", padx=9)
+        ttk.Label(sidebar_footer, textvariable=self.source_count, style="Side.TLabel").pack(anchor="w", padx=9)
+        waves = tk.Canvas(side, width=190, height=235, background="#e8effb", highlightthickness=0)
+        waves.pack(side="bottom", fill="x", pady=(0, 12))
+        for height, tint in ((0, "#f7fbff"), (24, "#dcecff"), (41, "#a7d1ff"),
+                             (61, "#68b1fb"), (87, "#459cf6"), (113, "#b2d9ff")):
+            waves.create_polygon(0, 111 + height, 65, 99 + height, 128, 63 + height,
+                                 201, 8 + height, 207, 239, 0, 239,
+                                 fill=tint, outline="#e7f3ff", smooth=True, splinesteps=22)
         if hasattr(self, "icon"):
             factor = max(1, self.icon.width() // 64)
             self.nav_icon = self.icon.subsample(factor, factor)
-            ttk.Label(side, image=self.nav_icon, style="Side.TLabel").pack(anchor="w", padx=7, pady=(0, 10))
-        ttk.Label(side, text="RAINY\nTORRENT", style="Brand.TLabel", justify="left").pack(anchor="w", padx=9, pady=(3, 27))
+            ttk.Label(side, image=self.nav_icon, style="Side.TLabel").pack(anchor="center", pady=(6, 10))
+        ttk.Label(side, text="RAINY\nTORRENT", style="Brand.TLabel", justify="center").pack(anchor="center", pady=(3, 26))
         self.nav = {}
-        for label in ("Таталтууд", "Хайлт", "Эх сурвалж", "Статистик", "Тохиргоо", "Тусламж"):
-            button = ttk.Button(side, text=label, style="Nav.TButton", command=lambda name=label: self.show_page(name))
+        for glyph, label in (("↓", "Таталтууд"), ("⌕", "Хайлт"), ("⊕", "Эх сурвалж"),
+                             ("▥", "Статистик"), ("⚙", "Тохиргоо"), ("?", "Тусламж")):
+            button = ttk.Button(side, text=f"{glyph}    {label}", style="Nav.TButton",
+                                command=lambda name=label: self.show_page(name))
             button.pack(fill="x", pady=3)
             self.nav[label] = button
-        ttk.Label(side, textvariable=self.source_count, style="Side.TLabel", wraplength=145).pack(side="bottom", anchor="w", padx=8)
 
-        main = ttk.Frame(root, padding=(27, 22, 27, 15))
+        main = ttk.Frame(root, padding=(20, 14, 20, 11))
         main.pack(side="left", fill="both", expand=True)
         bottom = ttk.Frame(main)
         bottom.pack(side="bottom", fill="x", pady=(12, 0))
@@ -769,6 +774,7 @@ class App:
 
         global_bar = ttk.Frame(main, style="Card.TFrame", padding=(9, 7))
         global_bar.pack(fill="x", pady=(0, 11))
+        ttk.Label(global_bar, text="⌕", style="DetailTitle.TLabel", foreground="#006de8").pack(side="left", padx=(6, 9))
         self.entry = ttk.Entry(global_bar, textvariable=self.query, font=("Segoe UI", 13))
         self.entry.pack(side="left", fill="x", expand=True)
         self.entry.bind("<Return>", lambda _event: self.navigate_search())
@@ -832,7 +838,7 @@ class App:
             ("▤", "Нийт таталт", "#5826dc"), ("✓", "Дууссан", "#52688a"),
         )):
             summary.columnconfigure(i, weight=1, uniform="metric")
-            card = ttk.Frame(summary, style="Card.TFrame", padding=(12, 12))
+            card = ttk.Frame(summary, style="Card.TFrame", padding=(15, 17))
             card.grid(row=0, column=i, sticky="nsew", padx=(0, 8 if i < 3 else 0))
             badge = tk.Canvas(card, width=43, height=43, background="#f9fbff", highlightthickness=0)
             badge.pack(side="left", padx=(0, 9))
@@ -842,7 +848,7 @@ class App:
             ttk.Label(card, text=title, style="Detail.TLabel").pack(anchor="w")
         self.samples = deque(maxlen=3600)
         self.graph_span = tk.StringVar(value="1 цаг")
-        self.graphs = [self.make_graph(downloads, 110)]
+        self.graphs = [self.make_graph(downloads, 132)]
         toolbar = ttk.Frame(downloads)
         toolbar.pack(fill="x", pady=(10, 7))
         self.transfer_filter = "Бүгд"
@@ -860,12 +866,17 @@ class App:
 
         body = ttk.Frame(downloads)
         body.pack(fill="both", expand=True)
-        details = ttk.Frame(body, style="Card.TFrame", padding=13, width=220)
+        details = ttk.Frame(body, style="Card.TFrame", padding=15, width=246)
         details.pack(side="right", fill="y", padx=(9, 0))
         details.pack_propagate(False)
         ttk.Label(details, text="Дэлгэрэнгүй", style="DetailTitle.TLabel").pack(anchor="w")
         if hasattr(self, "nav_icon"):
-            ttk.Label(details, image=self.nav_icon, style="Detail.TLabel").pack(anchor="w", pady=9)
+            preview = tk.Canvas(details, width=210, height=104, bg="#102e62", highlightthickness=0)
+            preview.pack(fill="x", pady=9)
+            for i, color in enumerate(("#1a4f9b", "#1966c5", "#1882ed")):
+                preview.create_polygon(0, 91-i*8, 102, 37+i*4, 230, 8+i*12, 230, 110, 0, 110,
+                                       fill=color, outline="", smooth=True)
+            preview.create_image(103, 52, image=self.nav_icon)
         ttk.Label(details, textvariable=self.detail_title, style="DetailTitle.TLabel", wraplength=190).pack(anchor="w", pady=(5, 0))
         self.download_bar = ttk.Progressbar(details, maximum=100)
         self.download_bar.pack(fill="x", pady=(9, 4))
@@ -874,8 +885,8 @@ class App:
         ttk.Button(details, text="Хавтас нээх", command=self.open_folder).pack(anchor="w", pady=(9, 0))
         content = ttk.Frame(body)
         content.pack(side="left", fill="both", expand=True)
-        self.downloads = self.table(content, [("Нэр", 200), ("Хэмжээ", 72), ("Явц", 60),
-                                              ("Таталт", 84), ("Илгээх", 78), ("Үлдсэн", 70), ("Төлөв", 110)])
+        self.downloads = self.table(content, [("Нэр", 200), ("Хэмжээ", 72), ("Явц", 112),
+                                              ("Таталт", 84), ("Илгээх", 78), ("Үлдсэн", 70), ("Төлөв", 125)])
         self.downloads.bind("<<TreeviewSelect>>", lambda _event: self.render_transfers())
         self.downloads.bind("<Double-1>", lambda _event: self.open_folder())
         trackers = ttk.Frame(content, style="Card.TFrame", padding=(12, 9))
@@ -920,6 +931,45 @@ class App:
         self.show_page("Таталтууд")
         self.render_sources()
         self.poll()
+
+    def chrome_image(self, radius, top, bottom, edge):
+        size = radius * 2 + 3
+        image = tk.PhotoImage(width=size, height=size)
+        rgb = lambda color: tuple(bytes.fromhex(color.removeprefix("#")))
+        start, finish = rgb(top), rgb(bottom)
+        for y in range(size):
+            distance = max(radius - y, y - (size - 1 - radius), 0)
+            inset = radius - int(max(0, radius * radius - distance * distance) ** 0.5)
+            tint = "#" + bytes(round(a + (b - a) * y / (size - 1))
+                               for a, b in zip(start, finish)).hex()
+            row = [edge] + [tint] * max(0, size - inset * 2 - 2) + [edge]
+            if y in (0, size - 1):
+                row = [edge] * len(row)
+            image.put("{" + " ".join(row) + "}", to=(inset, y))
+        self.chrome_images.append(image)
+        return image
+
+    def style_chrome(self):
+        self.chrome_images = []
+        surface = self.chrome_image(13, "#ffffff", "#f9fbff", "#d9e5f7")
+        self.style.element_create("Rainy.card", "image", surface, border=14, sticky="nsew")
+        self.style.layout("Card.TFrame", [("Rainy.card", {"sticky": "nsew"})])
+        for style, colors in (
+            ("TButton", ("#ffffff", "#e8effa", "#ceddf1")),
+            ("Primary.TButton", ("#34b9ff", "#0069ec", "#55baff")),
+            ("Nav.TButton", ("#edf3ff", "#e8effb", "#e8effb")),
+            ("ActiveNav.TButton", ("#36c2ff", "#0069ec", "#44b9ff")),
+        ):
+            image = self.chrome_image(11, *colors)
+            active = self.chrome_image(11, colors[1], colors[0], colors[2])
+            disabled = self.chrome_image(11, "#f8faff", "#e9eff8", "#dbe5f3")
+            name = f"Rainy.{style}"
+            self.style.element_create(name, "image", image, ("disabled", disabled),
+                                      ("active", active), border=12, sticky="nsew")
+            self.style.layout(style, [(name, {"sticky": "nsew", "children": [
+                ("Button.focus", {"sticky": "nsew", "children": [
+                    ("Button.padding", {"sticky": "nsew", "children": [
+                        ("Button.label", {"sticky": "nsew"})]})]})]})])
 
     def navigate_search(self):
         self.show_page("Хайлт")
@@ -1331,7 +1381,9 @@ class App:
                 if self.downloads.exists(key):
                     self.downloads.delete(key)
                 continue
-            values = (title, total, f"{status.progress:.1%}", speed, upload, eta, state)
+            blocks = min(6, max(0, round(status.progress * 6)))
+            meter = "━" * blocks + "╌" * (6 - blocks)
+            values = (title, total, f"{meter}  {status.progress:.0%}", speed, upload, eta, state)
             if self.downloads.exists(key):
                 if tuple(map(str, self.downloads.item(key, "values"))) != tuple(map(str, values)):
                     self.downloads.item(key, values=values)
