@@ -1,0 +1,85 @@
+name: macOS desktop
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/macos.yml
+      - rainy_torrent.py
+      - rainy_dashboard.py
+      - 'rainy-*.b64'
+      - requirements.txt
+permissions:
+  contents: read
+jobs:
+  build:
+    name: macOS 15+ · ${{ matrix.arch }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15
+            arch: arm64
+            edition: Apple-Silicon
+          - runner: macos-15-intel
+            arch: x86_64
+            edition: Intel
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    env:
+      MAC_ARCH: ${{ matrix.arch }}
+      MAC_EDITION: ${{ matrix.edition }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - run: python -m pip install -r requirements.txt pyinstaller==6.16.0
+      - name: Verify macOS search filtering
+        run: |
+          python - <<'PY'
+          import platform
+          import os
+          import rainy_torrent as app
+
+          assert platform.machine() == os.environ["MAC_ARCH"]
+          result = lambda title: app.Result(title, "https://example.org/file.torrent", "Test")
+          arch = os.environ["MAC_ARCH"]
+          assert app.mac_query("Blender") == "Blender macOS"
+          assert app.mac_compatible(result("Blender macOS Universal"), arch)
+          assert app.mac_compatible(result("Blender.dmg"), arch)
+          assert not app.mac_compatible(result("Blender Windows x64"), arch)
+          assert not app.mac_compatible(result("Debian Linux arm64"), arch)
+          assert app.mac_compatible(result("Blender Mac OS X Intel"), arch) == (arch == "x86_64")
+          assert app.mac_compatible(result("Blender macOS Apple Silicon"), arch) == (arch == "arm64")
+          assert "LinuxTracker" not in {name for name, _, _ in app.providers_for([], [], "Blender", True, arch)}
+          PY
+      - name: Build macOS app
+        run: |
+          python - <<'PY'
+          from base64 import b64decode
+          from io import BytesIO
+          from pathlib import Path
+          from PIL import Image
+
+          icon = Image.open(BytesIO(b64decode(Path("rainy-icon.png.b64").read_text())))
+          icon.convert("RGBA").save("Rainy.icns")
+          PY
+          python -m PyInstaller --noconfirm --clean --onedir --windowed \
+            --name "RAINY TORRENT" --target-architecture "$MAC_ARCH" \
+            --osx-bundle-identifier com.rainystudio.rainytorrent --icon Rainy.icns \
+            --add-data 'rainy-icon.png.b64:.' --add-data 'rainy-reference-art.png.b64:.' \
+            --collect-all libtorrent rainy_torrent.py
+      - name: Verify and archive app
+        run: |
+          bundle="dist/RAINY TORRENT.app"
+          exe="$bundle/Contents/MacOS/RAINY TORRENT"
+          test "$(lipo -archs "$exe")" = "$MAC_ARCH"
+          "$exe" --check-runtime
+          codesign --verify --deep --strict "$bundle"
+          ditto -c -k --sequesterRsrc --keepParent "$bundle" "RAINY-TORRENT-4.3-macOS-$MAC_EDITION.zip"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: RAINY-TORRENT-4.3-macOS-${{ matrix.edition }}
+          path: RAINY-TORRENT-4.3-macOS-${{ matrix.edition }}.zip
+          if-no-files-found: error
