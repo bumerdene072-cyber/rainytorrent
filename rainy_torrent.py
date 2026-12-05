@@ -7,6 +7,7 @@ from binascii import Error as BaseEncodingError
 from html.parser import HTMLParser
 import json
 import os
+import platform as host_platform
 from pathlib import Path
 import queue
 import re
@@ -24,7 +25,9 @@ import xml.etree.ElementTree as ET
 from rainy_dashboard import Dashboard
 
 APP_NAME = "RAINY TORRENT"
-DATA = Path(os.environ.get("LOCALAPPDATA") or Path.home() / ".local/share") / "RainyTorrent"
+MAC_ARCH = host_platform.machine().lower() if sys.platform == "darwin" else None
+DATA = (Path.home() / "Library" / "Application Support" if MAC_ARCH
+        else Path(os.environ.get("LOCALAPPDATA") or Path.home() / ".local/share")) / "RainyTorrent"
 MAX_RESPONSE = 12 * 1024 * 1024
 OFFICIAL = {
     "Ubuntu": ("https://releases.ubuntu.com/24.04/", "https://releases.ubuntu.com/26.04/"),
@@ -509,14 +512,39 @@ def rss_catalog(name, endpoint, query=None):
         return feed_results(cached_fetch(mirror), mirror, name, query)
 
 
-def providers_for(endpoints, feeds, query, use_archive=True):
+def mac_compatible(row, architecture):
+    title = row.title.casefold()
+    path = unquote(urlsplit(row.url).path).casefold()
+    description = f"{title} {path}"
+    tokens = set(words(description))
+    if not (tokens & {"macos", "osx", "darwin", "macbook", "dmg"} or
+            re.search(r"\b(?:mac\s+os(?:\s+x)?|apple silicon)\b|\.pkg(?:\.|$)", description)):
+        return False
+    universal = bool(tokens & {"universal", "universal2"})
+    intel = bool(tokens & {"x64", "intel", "x86"})
+    arm = bool(tokens & {"arm64", "aarch64", "m1", "m2", "m3", "m4", "m5"}) or "apple silicon" in description
+    if universal or (intel and arm):
+        return True
+    return not ((architecture == "arm64" and intel) or (architecture == "x86_64" and arm))
+
+
+def mac_query(query):
+    if set(words(query)) & {"macos", "osx", "darwin", "macbook", "dmg"} or re.search(r"\bmac\s+os\b", query, re.I):
+        return query
+    return f"{query} macOS"
+
+
+def providers_for(endpoints, feeds, query, use_archive=True, mac_arch=None):
     providers = [("Internet Archive", archive_search, (query,))] if use_archive else []
-    providers.append(("LinuxTracker", linuxtracker_search, (query,)))
+    if not mac_arch:
+        providers.append(("LinuxTracker", linuxtracker_search, (query,)))
     providers.extend((name, foss_search, (name, category, query)) for name, category in FOSS_CATALOGS.items())
-    providers.extend((name, public_api_search, (name, url, query)) for name, url in PUBLIC_APIS.items())
+    remote_query = mac_query(query) if mac_arch and query else query
+    providers.extend((name, public_api_search, (name, url, remote_query)) for name, url in PUBLIC_APIS.items())
     providers.extend((name, rss_catalog, (name, url, query)) for name, url in FEEDS.items())
-    providers.extend((name, official_catalog, (name, urls)) for name, urls in OFFICIAL.items())
-    providers.extend((f"Torznab {i}", torznab_search, (url, query))
+    if not mac_arch:
+        providers.extend((name, official_catalog, (name, urls)) for name, urls in OFFICIAL.items())
+    providers.extend((f"Torznab {i}", torznab_search, (url, remote_query))
                      for i, url in enumerate(endpoints, 1))
     providers.extend((f"RSS {i} · {urlsplit(url).hostname}", rss_catalog,
                       (f"RSS {i} · {urlsplit(url).hostname}", url, query))
@@ -524,8 +552,8 @@ def providers_for(endpoints, feeds, query, use_archive=True):
     return providers
 
 
-def search_all(query, endpoints=(), feeds=(), progress=None, use_archive=True):
-    providers = providers_for(endpoints, feeds, query, use_archive)
+def search_all(query, endpoints=(), feeds=(), progress=None, use_archive=True, mac_arch=None):
+    providers = providers_for(endpoints, feeds, query, use_archive, mac_arch)
     found, states = [], {}
     with ThreadPoolExecutor(max_workers=min(18, len(providers))) as executor:
         jobs = {executor.submit(fn, *args): name for name, fn, args in providers}
@@ -533,6 +561,8 @@ def search_all(query, endpoints=(), feeds=(), progress=None, use_archive=True):
             name = jobs[job]
             try:
                 rows = job.result()
+                if mac_arch:
+                    rows = [row for row in rows if mac_compatible(row, mac_arch)]
                 found.extend(rows)
                 states[name] = len(ranked(query, rows))
             except (OSError, ValueError, TypeError, KeyError, ET.ParseError) as error:
@@ -677,7 +707,7 @@ class App:
         self.detail_percent = tk.StringVar(value="—")
         self.result_order = tk.StringVar(value="Тохирлоор")
         self.source_filter = tk.StringVar(value="Бүх эх сурвалж")
-        self.platform_filter = tk.StringVar(value=PLATFORMS[0])
+        self.platform_filter = tk.StringVar(value="macOS" if MAC_ARCH else PLATFORMS[0])
         self.format_filter = tk.StringVar(value=FORMATS[0])
         self.result_detail = tk.StringVar(value="Файлын мэдээллийг харах бол үр дүнгээс сонгоно уу.")
         self.page_name = "Хайлт"
@@ -798,8 +828,11 @@ class App:
         self.auto_button.pack(side="right")
         examples = ttk.Frame(search)
         examples.pack(fill="x", pady=(8, 17))
-        for label, query in (("Blender", "Blender Windows"), ("Krita Portable", "Krita Portable"),
-                             ("LibreOffice", "LibreOffice Windows"), ("Ubuntu", "Ubuntu desktop")):
+        examples_list = (("Blender", "Blender"), ("Krita", "Krita"), ("LibreOffice", "LibreOffice")) if MAC_ARCH else (
+            ("Blender", "Blender Windows"), ("Krita Portable", "Krita Portable"),
+            ("LibreOffice", "LibreOffice Windows"), ("Ubuntu", "Ubuntu desktop"),
+        )
+        for label, query in examples_list:
             ttk.Button(examples, text=label, command=lambda value=query: self.quick_search(value)).pack(side="left", padx=(0, 7))
         filters = ttk.Frame(search)
         filters.pack(fill="x", pady=(0, 8))
@@ -814,7 +847,7 @@ class App:
         self.source_combo.bind("<<ComboboxSelected>>", lambda _event: self.render_results())
         formats = ttk.Frame(search)
         formats.pack(fill="x", pady=(0, 8))
-        for variable, values in ((self.platform_filter, PLATFORMS), (self.format_filter, FORMATS)):
+        for variable, values in ((self.platform_filter, ("macOS",) if MAC_ARCH else PLATFORMS), (self.format_filter, FORMATS)):
             box = ttk.Combobox(formats, state="readonly", textvariable=variable, values=values, width=17)
             box.pack(side="left", padx=(0, 8))
             box.bind("<<ComboboxSelected>>", lambda _event: self.render_results())
@@ -1085,7 +1118,7 @@ class App:
 
     def reset_filters(self):
         self.source_filter.set("Бүх эх сурвалж")
-        self.platform_filter.set(PLATFORMS[0])
+        self.platform_filter.set("macOS" if MAC_ARCH else PLATFORMS[0])
         self.format_filter.set(FORMATS[0])
         self.render_results()
 
@@ -1095,12 +1128,13 @@ class App:
         tokens = set(words(f"{row.title} {unquote(urlsplit(row.url).path)}"))
         platform_tokens = {"Windows": {"windows", "msi", "msix", "exe"},
                            "macOS": {"macos", "dmg", "darwin"}, "Linux": {"linux", "appimage", "deb", "rpm"}}
-        format_tokens = {"Суулгац": {"installer", "msi", "msix", "setup", "netinst"},
+        format_tokens = {"Суулгац": {"installer", "msi", "msix", "setup", "netinst", "dmg", "pkg"},
                          "Portable": {"portable"}, "Repack": {"repack"},
                          "ISO": {"iso", "netinst", "desktop", "live"},
                          "Эх код": {"source", "src"}}
-        return ((platform == PLATFORMS[0] or bool(tokens & platform_tokens[platform]))
-                and (format_name == FORMATS[0] or bool(tokens & format_tokens[format_name])))
+        compatible = (mac_compatible(row, MAC_ARCH) if MAC_ARCH
+                      else platform == PLATFORMS[0] or bool(tokens & platform_tokens[platform]))
+        return compatible and (format_name == FORMATS[0] or bool(tokens & format_tokens[format_name]))
 
     def show_result_detail(self, _event=None):
         selected = self.result_list.selection()
@@ -1115,7 +1149,8 @@ class App:
         endpoints = self.settings.get("endpoints", [])
         feeds = self.settings.get("feeds", [])
         self.source_table.delete(*self.source_table.get_children())
-        for index, (name, _, _) in enumerate(providers_for(endpoints, feeds, "")):
+        providers = providers_for(endpoints, feeds, "", mac_arch=MAC_ARCH)
+        for index, (name, _, _) in enumerate(providers):
             kind = ("Албан ёсны" if name in OFFICIAL else "Torznab" if name.startswith("Torznab ") or name in PUBLIC_APIS
                     else "Нийтийн индекс" if name in ("Internet Archive", "LinuxTracker", *FOSS_CATALOGS) else "RSS")
             state = self.source_states.get(name, "Хүлээгдэж байна" if self.searching else "Бэлэн")
@@ -1124,7 +1159,7 @@ class App:
             label = ("Үр дүн олдсон" if state else "Тохирох үр дүнгүй") if isinstance(state, int) else state
             self.source_table.insert("", "end", tags=("odd" if index % 2 else "even",),
                                      values=(name, kind, label, state if isinstance(state, int) else "—"))
-        self.source_count.set(f"{len(BUILTIN_NAMES) + len(endpoints) + len(feeds) - int(not self.use_archive.get())} эх сурвалж")
+        self.source_count.set(f"{len(providers) - int(not self.use_archive.get())} эх сурвалж")
 
     def toggle_archive(self):
         if self.searching:
@@ -1225,7 +1260,7 @@ class App:
         self.search_button.state(["disabled"])
         self.auto_button.state(["disabled"])
         use_archive = self.use_archive.get()
-        total = len(providers_for(endpoints, feeds, query, use_archive))
+        total = len(providers_for(endpoints, feeds, query, use_archive, MAC_ARCH))
         self.status.set(f"0 / {total} эх сурвалж хариу өгсөн")
         def progress(name, state, rows):
             self.events.put(("progress", (name, state, rows, total)))
@@ -1248,7 +1283,7 @@ class App:
                     self.begin_download(candidates, suffix=suffix)
                 elif self.results:
                     self.status.set("Нэрийн дараалал зөрж байна. Жагсаалтаас сонгоно уу." + suffix)
-        self.work(lambda: search_all(query, endpoints, feeds, progress, use_archive), done,
+        self.work(lambda: search_all(query, endpoints, feeds, progress, use_archive, MAC_ARCH), done,
                   f"{total} эх сурвалжаас зэрэг хайж байна…")
 
     def download_selected(self):
@@ -1477,4 +1512,14 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    if "--check-runtime" in sys.argv:
+        import libtorrent
+        from rainy_dashboard import font
+        assert tk.Tcl().eval("info patchlevel")
+        assert libtorrent.version and libtorrent.session().get_settings()
+        font(15)
+        font(15, True)
+        for asset in ("rainy-icon.png.b64", "rainy-reference-art.png.b64"):
+            assert Path(__file__).with_name(asset).is_file(), asset
+    else:
+        main()
