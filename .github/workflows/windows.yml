@@ -22,6 +22,8 @@ jobs:
         run: |
           @'
           import tempfile
+          import _tkinter
+          import faulthandler
           import tkinter as tk
           from math import sin
           from time import monotonic, sleep
@@ -33,14 +35,21 @@ jobs:
           import libtorrent
           import rainy_torrent as rainy
 
+          faulthandler.dump_traceback_later(30, exit=True)
+          def pump(root):
+              for _ in range(220):
+                  if not root.tk.dooneevent(_tkinter.ALL_EVENTS | _tkinter.DONT_WAIT):
+                      break
+
           with tempfile.TemporaryDirectory() as folder:
               rainy.DATA = Path(folder)
               root = tk.Tk()
               engine = rainy.Engine(libtorrent, rainy.DATA)
               app = rainy.App(root, engine)
+              print("App created", flush=True)
               for page in app.pages:
                   app.show_page(page)
-                  root.update()
+                  pump(root)
                   assert app.pages[page].winfo_viewable(), page
               assert len(app.source_table.get_children()) == len(rainy.BUILTIN_NAMES) == 25
               assert app.icon.width() == 128
@@ -109,9 +118,9 @@ jobs:
               app.download_status.set("")
               app.show_page("Таталтууд")
               root.geometry("1510x960+0+0")
-              root.update()
+              pump(root)
               app.render_transfers()
-              root.update()
+              pump(root)
               hwnd = int(root.wm_frame(), 0)
               print("Desktop rendered, capturing window", hwnd, flush=True)
               capture = subprocess.Popen([sys.executable, "-c",
@@ -119,7 +128,7 @@ jobs:
                   "ImageGrab.grab(window=int(sys.argv[1])).save('RAINY-TORRENT-dashboard.png')", str(hwnd)])
               deadline = monotonic() + 18
               while capture.poll() is None and monotonic() < deadline:
-                  root.update()
+                  pump(root)
                   sleep(.03)
               if capture.poll() is None:
                   capture.kill()
@@ -129,6 +138,7 @@ jobs:
               assert shot.width >= 1100 and shot.height >= 700, shot.size
               assert len(shot.getcolors(maxcolors=1000000)) > 80
               root.destroy()
+              faulthandler.cancel_dump_traceback_later()
           '@ | Set-Content -Encoding UTF8 smoke.py
           python -u smoke.py
       - name: Prepare Windows app icon
