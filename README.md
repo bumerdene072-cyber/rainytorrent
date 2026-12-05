@@ -1,10 +1,10 @@
-# RAINY TORRENT
+# RAINY TORRENT 3
 
 Нэрээр нь хайж, олдсон torrent-ийг Windows дээр шууд татах Монгол хэлтэй програм. Таталтыг доторх libtorrent хөдөлгүүр гүйцэтгэнэ.
 
 ## Windows дээр ажиллуулах
 
-**Windows x64 програм.** [GitHub Actions](https://github.com/bumerdene072-cyber/rainytorrent/actions) доторх амжилттай Windows build-ийн `RAINY-TORRENT-Windows-x64` багцыг ZIP-ээс задалж, `RAINY-TORRENT.exe`-г нээнэ.
+**Windows x64 програм.** [GitHub Actions](https://github.com/bumerdene072-cyber/rainytorrent/actions) доторх амжилттай Windows build-ийн `RAINY-TORRENT-3-Windows-x64` багцыг ZIP-ээс задалж, `RAINY-TORRENT.exe`-г нээнэ.
 
 **Эх кодоор.** Python 3.13 x64 суулгаад репозиторийн хавтсанд PowerShell нээнэ.
 
@@ -23,7 +23,11 @@ py -3.13 -m venv .venv
 
 ## Хайлтын хамрах хүрээ
 
-Програмтай хамт Ubuntu, Debian, Arch Linux, Linux Mint, Kali Linux-ийн албан ёсны каталог, Internet Archive, FOSS Torrents, LinuxTracker болон Academic Torrents холбогдсон. RSS эх сурвалжууд өөрсдийн нийтэлсэн бичлэгийн хүрээнд хайлт өгнө. Үр дүн эх сурвалж бүрээс ирэх үед жагсаалтад нэмэгдэж, **Эх сурвалж** цонхонд хариу өгсөн эсэх нь харагдана.
+FOSS Torrents-ийн програм, тоглоом, Linux/BSD каталогт нэрээр хайна. Жишээ нь `Blender Windows`, `Krita Portable`, `LibreOffice Windows`. **Шинэ хувилбар** эрэмбэ нь үр дүнгийн хувилбарын дугаарыг харьцуулна. Windows/macOS/Linux болон Суулгац/Portable/Repack/ISO/Эх код шүүлтүүртэй.
+
+LinuxTracker-т нэрээр хайна. Ubuntu, Debian, Arch Linux, Linux Mint, Kali Linux, Raspberry Pi OS, Kubuntu, Xubuntu, Lubuntu-ийн албан ёсны каталогууд холбогдсон. Нийтийн RSS болон Internet Archive бас багтана. **Эх сурвалж** дэлгэц дээр Internet Archive-г унтрааж, эх сурвалж бүрийн тоо, алдааг тусад нь харж болно.
+
+Repack үр дүн нь нэмсэн Torznab/RSS индексийн агуулгаас хамаарна. Portable болон Repack шүүлтүүр нь үр дүнгийн гарчиг, файлын төрөл дээр тулгуурлана.
 
 Нэмэлт индекс хайлтад оруулах бол **Эх сурвалж → Torznab / RSS нэмэх** хэсэгт Jackett эсвэл Prowlarr-ийн бүтэн Torznab API хаяг, эсвэл Torrent RSS/Atom холбоос оруулна. Жишээ:
 
