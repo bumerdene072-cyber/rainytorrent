@@ -22,6 +22,10 @@ jobs:
           @'
           import tempfile
           import tkinter as tk
+          from math import sin
+          from time import monotonic
+          from types import SimpleNamespace
+          from PIL import ImageGrab
           from pathlib import Path
           import libtorrent
           import rainy_torrent as rainy
@@ -54,6 +58,62 @@ jobs:
               app.results = [rainy.Result("Ubuntu 26.04 Desktop", "https://example.org/test.torrent", "Ubuntu", 25)]
               app.render_results()
               assert len(app.result_list.get_children()) == 1
+              # Capture the real Tk window with isolated presentation data.
+              class PreviewHandle:
+                  def __init__(self, title, size, progress, down, up):
+                      self.state = SimpleNamespace(
+                          name=title, has_metadata=True, total_wanted=size,
+                          total_wanted_done=round(size * progress), progress=progress,
+                          download_payload_rate=down, upload_payload_rate=up,
+                          is_seeding=progress == 1, is_finished=progress == 1,
+                          errc=SimpleNamespace(value=lambda: 0), state="downloading",
+                          num_seeds=11, num_peers=23,
+                      )
+
+                  def is_valid(self):
+                      return True
+
+                  def status(self):
+                      return self.state
+
+                  def trackers(self):
+                      return [{"url": "https://torrent.ubuntu.com/announce"},
+                              {"url": "udp://tracker.opentrackr.org:1337/announce"}]
+
+              examples = [
+                  ("Ubuntu 26.04 Desktop x64.iso", 6.9, .72, 18.7, 2.5),
+                  ("Blender Windows x64.msi", .35, .45, 4.1, .31),
+                  ("Debian 13 amd64.iso", 4.1, 1, 0, .08),
+                  ("Krita Windows Portable.zip", .24, .68, 1.8, .12),
+                  ("Fedora Workstation 45.iso", 2.3, 1, 0, .02),
+                  ("Linux Mint Cinnamon.iso", 2.9, .23, 2.1, .16),
+                  ("LibreOffice Windows x64.msi", .33, 0, 0, 0),
+              ]
+              for index, (title, size, progress, down, up) in enumerate(examples):
+                  key = f"preview-{index}"
+                  engine.records[key] = {"name": title, "paused": index == 6, "folder": folder}
+                  engine.handles[key] = PreviewHandle(title, int(size * 2**30), progress,
+                                                      int(down * 2**20), int(up * 2**20))
+              stamp = monotonic()
+              app.samples.clear()
+              for index in range(90):
+                  t = stamp - 89 + index
+                  down = int((16 + 5 * sin(index * .18) + 3 * sin(index * .49)) * 2**20)
+                  up = int((3 + .8 * sin(index * .37)) * 2**20)
+                  app.samples.append((t, down, up))
+              app.filter_transfers("Бүгд")
+              app.downloads.selection_set("preview-0")
+              app.download_status.set("")
+              app.show_page("Таталтууд")
+              root.geometry("1510x960+0+0")
+              root.update()
+              app.render_transfers()
+              root.update()
+              hwnd = int(root.wm_frame(), 0)
+              shot = ImageGrab.grab(window=hwnd)
+              assert shot.width >= 1100 and shot.height >= 700
+              assert len(shot.convert("RGB").getcolors(maxcolors=1000000)) > 80
+              shot.save("RAINY-TORRENT-dashboard.png")
               root.destroy()
           '@ | Set-Content -Encoding UTF8 smoke.py
           python smoke.py
@@ -62,8 +122,13 @@ jobs:
       - run: python -m PyInstaller --noconfirm --clean --onefile --windowed --name RAINY-TORRENT --icon rainy.ico --add-data "rainy-icon.png.b64:." --collect-all libtorrent rainy_torrent.py
       - uses: actions/upload-artifact@v4
         with:
-          name: RAINY-TORRENT-4-Windows-x64
+          name: RAINY-TORRENT-4.1-Windows-x64
           path: dist/RAINY-TORRENT.exe
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: RAINY-TORRENT-4.1-Screenshot
+          path: RAINY-TORRENT-dashboard.png
           if-no-files-found: error
       - name: Probe live torrent sources
         env:
