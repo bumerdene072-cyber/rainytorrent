@@ -414,7 +414,7 @@ class Dashboard:
             glyph(image, (49, y + 22), symbol, 25, color)
             label(draw, (81, y + 23), name, 16, active, color)
         self.button(image, (20, 750, 220, 821), "Тохиргоо", lambda: app.show_page("Тохиргоо"), icon="settings")
-        label(draw, (30, 905), "RAINY STUDIO  v4.4", 13, color="#284572")
+        label(draw, (30, 905), "RAINY STUDIO  v4.5", 13, color="#284572")
         label(draw, (30, 927), app.source_count.get(), 13, color=MUTED)
         if app.page_name == "Таталтууд" and not self.search_mode:
             self.draw_metrics(image)

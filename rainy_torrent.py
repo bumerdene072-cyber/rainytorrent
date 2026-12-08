@@ -25,6 +25,11 @@ import xml.etree.ElementTree as ET
 from rainy_dashboard import Dashboard
 
 APP_NAME = "RAINY TORRENT"
+VERSION = "4.5"
+PUBLIC_TRACKERS = (
+    "udp://tracker.opentrackr.org:1337/announce",
+    "udp://open.demonii.com:1337/announce",
+)
 MAC_ARCH = host_platform.machine().lower() if sys.platform == "darwin" else None
 DATA = (Path.home() / "Library" / "Application Support" if MAC_ARCH
         else Path(os.environ.get("LOCALAPPDATA") or Path.home() / ".local/share")) / "RainyTorrent"
@@ -86,7 +91,7 @@ class Result:
 def fetch(url, body=None):
     if urlsplit(url).scheme not in ("https", "http"):
         raise ValueError("HTTP эсвэл HTTPS хаяг шаардлагатай.")
-    headers = {"User-Agent": "RainyTorrent/3.1", "Accept": "*/*"}
+    headers = {"User-Agent": f"RainyTorrent/{VERSION}", "Accept": "*/*"}
     if body is not None:
         headers["Content-Type"] = "application/json"
     with urlopen(Request(url, data=body, headers=headers), timeout=9) as response:
@@ -592,6 +597,10 @@ def write_json(path, value):
     temp.replace(path)
 
 
+class DownloadError(Exception):
+    pass
+
+
 class Engine:
     def __init__(self, libtorrent, directory):
         self.lt = libtorrent
@@ -601,6 +610,7 @@ class Engine:
         self.session.apply_settings({
             "enable_dht": True,
             "enable_lsd": True,
+            "announce_to_all_tiers": True,
             "download_rate_limit": 0,
             "upload_rate_limit": 0,
             "connections_limit": 450,
@@ -618,6 +628,8 @@ class Engine:
     def params(self, record, payload=None):
         if record.get("magnet"):
             params = self.lt.parse_magnet_uri(record["magnet"])
+            if not params.trackers:
+                params.trackers = list(PUBLIC_TRACKERS)
         else:
             params = self.lt.add_torrent_params()
             params.ti = self.lt.torrent_info(payload if payload is not None else record["metadata"])
@@ -638,6 +650,8 @@ class Engine:
         hashes = params.info_hashes if magnet else params.ti.info_hashes()
         key = str(hashes.v1 if hashes.has_v1() else hashes.v2)
         if key in self.handles:
+            if self.records[key]["paused"]:
+                self.toggle(key)
             return False
         if not magnet:
             meta = self.directory / f"{key}.torrent"
@@ -698,6 +712,7 @@ class App:
         self.events = queue.Queue()
         self.busy = False
         self.searching = False
+        self.pending_download = None
         self.results = []
         self.visible_results = {}
         self.source_states = {}
@@ -723,7 +738,7 @@ class App:
         self.format_filter = tk.StringVar(value=FORMATS[0])
         self.result_detail = tk.StringVar(value="Файлын мэдээллийг харах бол үр дүнгээс сонгоно уу.")
         self.page_name = "Хайлт"
-        root.title(f"{APP_NAME} 4.4")
+        root.title(f"{APP_NAME} {VERSION}")
         icon_file = Path(__file__).with_name("rainy-icon.png.b64")
         if icon_file.is_file():
             try:
@@ -788,7 +803,7 @@ class App:
         self.navigation_panel = side
         sidebar_footer = ttk.Frame(side, style="Side.TFrame")
         sidebar_footer.pack(side="bottom", fill="x")
-        ttk.Label(sidebar_footer, text="RAINY STUDIO  v4.1", style="Side.TLabel").pack(anchor="w", padx=9)
+        ttk.Label(sidebar_footer, text=f"RAINY STUDIO  v{VERSION}", style="Side.TLabel").pack(anchor="w", padx=9)
         ttk.Label(sidebar_footer, textvariable=self.source_count, style="Side.TLabel").pack(anchor="w", padx=9)
         waves = tk.Canvas(side, width=190, height=235, background="#e8effb", highlightthickness=0)
         waves.pack(side="bottom", fill="x", pady=(0, 12))
@@ -1285,7 +1300,10 @@ class App:
             failures = sum(not isinstance(state, int) for state in self.source_states.values())
             suffix = f" · {failures} эх сурвалж хариу өгсөнгүй" if failures else ""
             self.status.set(f"{total - failures} / {total} эх сурвалж хариу өгсөн{suffix}")
-            if automatic:
+            if self.pending_download is not None:
+                row, self.pending_download = self.pending_download, None
+                self.begin_download([row])
+            elif automatic:
                 candidates = [row for row in self.results if match_rank(query, row) >= 2
                               and self.passes_filters(row)]
                 if self.result_order.get() == "Шинэ хувилбар":
@@ -1298,12 +1316,16 @@ class App:
                   f"{total} эх сурвалжаас зэрэг хайж байна…")
 
     def download_selected(self):
-        if self.searching:
-            self.status.set("Хайлтыг дуусмагц сонгосон үр дүнг татаж болно.")
-            return
         selected = self.result_list.selection()
-        if selected and selected[0] in self.visible_results:
-            self.begin_download([self.visible_results[selected[0]]])
+        if not selected or selected[0] not in self.visible_results:
+            self.status.set("Татах файлаа жагсаалтаас сонгоно уу.")
+            return
+        row = self.visible_results[selected[0]]
+        if self.searching:
+            self.pending_download = row
+            self.status.set("Сонгосон файл хайлт дуусмагц таталтын жагсаалтад орно.")
+            return
+        self.begin_download([row])
 
     def add_magnet(self):
         from tkinter import simpledialog
@@ -1332,16 +1354,28 @@ class App:
                         if len(payload) > MAX_RESPONSE:
                             raise ValueError("Torrent файл хэт том.")
                     else:
-                        payload = None if row.url.startswith("magnet:") else torrent_metadata(row)
+                        payload = None
+                        if not row.url.startswith("magnet:"):
+                            try:
+                                payload = torrent_metadata(row)
+                                self.engine.lt.torrent_info(payload)
+                            except (OSError, RuntimeError, ValueError):
+                                fallback = magnet_for(row.title, row.infohash)
+                                if not fallback:
+                                    raise
+                                return row.title, self.engine.add(row.title, folder, fallback)
                     added = self.engine.add(row.title, folder, row.url, payload)
                     return row.title, added
-                except (OSError, RuntimeError, ValueError):
-                    if len(candidates) == 1:
-                        raise
-            raise ValueError("Тохирох үр дүнгийн torrent мэдээллийг нээж чадсангүй.")
+                except (OSError, RuntimeError, ValueError) as error:
+                    last_error = error
+            if isinstance(last_error, PermissionError):
+                raise DownloadError("Хадгалах хавтас руу бичих эрхгүй байна.") from last_error
+            if isinstance(last_error, HTTPError):
+                raise DownloadError(f"Эх сурвалж torrent файлыг өгөөгүй (HTTP {last_error.code}).") from last_error
+            raise DownloadError("Torrent мэдээллийг нээж чадсангүй. Өөр эх сурвалжийн үр дүн сонгоно уу.") from last_error
         def done(payload):
             title, added = payload
-            prefix = "Таталт эхэллээ" if added else "Таталтын жагсаалтад байна"
+            prefix = "Таталтын жагсаалтад нэмлээ" if added else "Таталтын жагсаалтад байна"
             self.status.set(f"{prefix} · {title}" + suffix)
             self.download_status.set(f"{prefix} · {title}" + suffix)
             self.transfer_filter = "Бүгд"
@@ -1490,7 +1524,9 @@ class App:
                 self.searching = False
                 self.search_button.state(["!disabled"])
                 self.auto_button.state(["!disabled"])
-                message = "Үйлдэл амжилтгүй боллоо. Холболт, файл болон хадгалах хавтсаа шалгана уу."
+                self.pending_download = None
+                message = (str(error) if isinstance(error, DownloadError)
+                           else "Үйлдэл амжилтгүй боллоо. Холболт, файл болон хадгалах хавтсаа шалгана уу.")
                 self.status.set(message)
                 self.download_status.set(message)
             else:

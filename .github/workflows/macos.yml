@@ -90,9 +90,9 @@ jobs:
           test "$(lipo -archs "$exe")" = "$MAC_ARCH"
           "$exe" --check-runtime
           codesign --verify --deep --strict "$bundle"
-          ditto -c -k --sequesterRsrc --keepParent "$bundle" "RAINY-TORRENT-4.4-macOS-$MAC_EDITION.zip"
+          ditto -c -k --sequesterRsrc --keepParent "$bundle" "RAINY-TORRENT-4.5-macOS-$MAC_EDITION.zip"
       - uses: actions/upload-artifact@v4
         with:
-          name: RAINY-TORRENT-4.4-macOS-${{ matrix.edition }}
-          path: RAINY-TORRENT-4.4-macOS-${{ matrix.edition }}.zip
+          name: RAINY-TORRENT-4.5-macOS-${{ matrix.edition }}
+          path: RAINY-TORRENT-4.5-macOS-${{ matrix.edition }}.zip
           if-no-files-found: error

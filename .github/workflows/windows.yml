@@ -151,12 +151,12 @@ jobs:
       - run: python -m PyInstaller --noconfirm --clean --onefile --windowed --name RAINY-TORRENT --icon rainy.ico --add-data "rainy-icon.png.b64:." --add-data "rainy-reference-art.png.b64:." --collect-all libtorrent rainy_torrent.py
       - uses: actions/upload-artifact@v4
         with:
-          name: RAINY-TORRENT-4.4-Windows-x64
+          name: RAINY-TORRENT-4.5-Windows-x64
           path: dist/RAINY-TORRENT.exe
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
         with:
-          name: RAINY-TORRENT-4.4-Screenshot
+          name: RAINY-TORRENT-4.5-Screenshot
           path: RAINY-TORRENT-*.png
           if-no-files-found: error
       - name: Probe live torrent sources
