@@ -23,9 +23,11 @@ from urllib.error import HTTPError, URLError
 import xml.etree.ElementTree as ET
 
 from rainy_dashboard import Dashboard
+from rainy_dns import DnsProxy, LABELS as DNS_LABELS, Resolver
 
 APP_NAME = "RAINY TORRENT"
-VERSION = "4.5"
+VERSION = "4.6 DNS Beta"
+HTTP_OPENER = None
 PUBLIC_TRACKERS = (
     "udp://tracker.opentrackr.org:1337/announce",
     "udp://open.demonii.com:1337/announce",
@@ -94,7 +96,8 @@ def fetch(url, body=None):
     headers = {"User-Agent": f"RainyTorrent/{VERSION}", "Accept": "*/*"}
     if body is not None:
         headers["Content-Type"] = "application/json"
-    with urlopen(Request(url, data=body, headers=headers), timeout=9) as response:
+    open_url = HTTP_OPENER.open if HTTP_OPENER else urlopen
+    with open_url(Request(url, data=body, headers=headers), timeout=9) as response:
         data = response.read(MAX_RESPONSE + 1)
     if len(data) > MAX_RESPONSE:
         raise ValueError("Эх сурвалжийн хариу хэт том байна.")
@@ -602,19 +605,22 @@ class DownloadError(Exception):
 
 
 class Engine:
-    def __init__(self, libtorrent, directory):
+    def __init__(self, libtorrent, directory, resolver=None):
         self.lt = libtorrent
         self.directory = directory
         self.directory.mkdir(parents=True, exist_ok=True)
-        self.session = libtorrent.session()
-        self.session.apply_settings({
+        self.dns_proxy = DnsProxy(resolver) if resolver else None
+        settings = {
             "enable_dht": True,
             "enable_lsd": True,
             "announce_to_all_tiers": True,
             "download_rate_limit": 0,
             "upload_rate_limit": 0,
             "connections_limit": 450,
-        })
+        }
+        if self.dns_proxy:
+            settings.update(self.dns_proxy.settings(libtorrent))
+        self.session = libtorrent.session(settings)
         self.session.resume()
         self.records = read_json(directory / "downloads.json", {})
         self.handles = {}
@@ -717,6 +723,7 @@ class App:
         self.visible_results = {}
         self.source_states = {}
         self.settings = read_json(DATA / "settings.json", {})
+        self.dns_provider = next((key for key in DNS_LABELS if key == self.settings.get("dns_provider")), "system")
         self.use_archive = tk.BooleanVar(value=self.settings.get("use_archive", True))
         self.folder = tk.StringVar(value=self.settings.get("folder", str(Path.home() / "Downloads" / "RainyTorrent")))
         self.query = tk.StringVar()
@@ -1248,6 +1255,30 @@ class App:
             messagebox.showerror(APP_NAME, "Тохиргоог хадгалж чадсангүй.")
             return False
 
+    def configure_dns(self):
+        window = tk.Toplevel(self.root)
+        window.title("DNS тохиргоо")
+        window.transient(self.root)
+        window.grab_set()
+        choice = tk.StringVar(value=self.dns_provider)
+        for provider, label in DNS_LABELS.items():
+            ttk.Radiobutton(window, text=label, variable=choice, value=provider).pack(
+                anchor="w", padx=18, pady=6)
+        ttk.Label(window, text="Сонголт программаа дахин нээхэд хэрэгжинэ.").pack(
+            anchor="w", padx=18, pady=8)
+
+        def apply():
+            previous = self.dns_provider
+            self.settings["dns_provider"] = choice.get()
+            if self.save_settings():
+                self.dns_provider = choice.get()
+                self.dashboard.schedule()
+                window.destroy()
+            else:
+                self.settings["dns_provider"] = previous
+
+        ttk.Button(window, text="Хадгалах", command=apply).pack(anchor="e", padx=18, pady=12)
+
     def pick_folder(self):
         path = filedialog.askdirectory()
         if path:
@@ -1546,11 +1577,15 @@ def time_text(seconds):
 
 
 def main():
+    global HTTP_OPENER
     root = tk.Tk()
     root.withdraw()
     try:
         import libtorrent
-        engine = Engine(libtorrent, DATA)
+        provider = read_json(DATA / "settings.json", {}).get("dns_provider")
+        resolver = Resolver(provider) if provider in ("cloudflare", "google") else None
+        HTTP_OPENER = resolver.opener() if resolver else None
+        engine = Engine(libtorrent, DATA, resolver)
     except (ImportError, OSError, RuntimeError):
         messagebox.showerror(APP_NAME, "Таталтын хөдөлгүүрийг нээж чадсангүй.")
         root.destroy()

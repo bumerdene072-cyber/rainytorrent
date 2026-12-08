@@ -1,0 +1,56 @@
+name: Windows DNS beta
+on:
+  push:
+    branches: [windows-dns-beta]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+          architecture: x64
+      - run: python -m pip install -r requirements.txt pyinstaller==6.16.0
+      - run: python rainy_torrent.py --check-runtime
+      - name: Verify DoH and app setup
+        env:
+          PYTHONIOENCODING: utf-8
+        run: |
+          @'
+          import tempfile
+          import tkinter as tk
+          from pathlib import Path
+          import libtorrent
+          import rainy_torrent as rainy
+          from rainy_dns import Resolver
+
+          for name in ("cloudflare", "google"):
+              resolver = Resolver(name)
+              assert resolver.addresses("example.com")
+              with resolver.opener().open("https://example.com", timeout=10) as reply:
+                  assert reply.status == 200
+          with tempfile.TemporaryDirectory() as folder:
+              rainy.DATA = Path(folder)
+              root = tk.Tk()
+              engine = rainy.Engine(libtorrent, rainy.DATA, resolver)
+              assert engine.session.get_settings()["proxy_port"] == engine.dns_proxy.server_address[1]
+              app = rainy.App(root, engine)
+              app.show_page("Тохиргоо")
+              assert app.dashboard.render_image().size == (1536, 1000)
+              root.destroy()
+              engine.dns_proxy.shutdown()
+          '@ | Set-Content -Encoding UTF8 dns_smoke.py
+          python dns_smoke.py
+      - name: Package Windows x64
+        run: |
+          python -c "from base64 import b64decode; from io import BytesIO; from pathlib import Path; from PIL import Image; Image.open(BytesIO(b64decode(Path('rainy-icon.png.b64').read_text()))).convert('RGBA').save('rainy.ico', sizes=[(16,16),(32,32),(48,48),(64,64),(128,128),(256,256)])"
+          python -m PyInstaller --noconfirm --clean --onefile --windowed --name RAINY-TORRENT --icon rainy.ico --add-data "rainy-icon.png.b64:." --add-data "rainy-reference-art.png.b64:." --collect-all libtorrent rainy_torrent.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: RAINY-TORRENT-4.6-DNS-Beta-Windows-x64
+          path: dist/RAINY-TORRENT.exe
+          if-no-files-found: error

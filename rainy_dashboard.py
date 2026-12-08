@@ -414,7 +414,7 @@ class Dashboard:
             glyph(image, (49, y + 22), symbol, 25, color)
             label(draw, (81, y + 23), name, 16, active, color)
         self.button(image, (20, 750, 220, 821), "Тохиргоо", lambda: app.show_page("Тохиргоо"), icon="settings")
-        label(draw, (30, 905), "RAINY STUDIO  v4.5", 13, color="#284572")
+        label(draw, (30, 905), "RAINY STUDIO  v4.6 DNS Beta", 13, color="#284572")
         label(draw, (30, 927), app.source_count.get(), 13, color=MUTED)
         if app.page_name == "Таталтууд" and not self.search_mode:
             self.draw_metrics(image)
@@ -604,6 +604,10 @@ class Dashboard:
         label(draw, (291, 408), "Хайлтын эх сурвалж", 18, True)
         label(draw, (291, 451), app.source_count.get(), 15, color=MUTED)
         self.button(image, (1300, 403, 1484, 452), "Удирдах", lambda: app.show_page("Эх сурвалж"))
+        self.panel(image, (263, 522, 1512, 660))
+        label(draw, (291, 561), "DNS тохиргоо", 18, True)
+        label(draw, (291, 604), "Системийн DNS, Cloudflare DoH, Google DoH", 15, color=MUTED)
+        self.button(image, (1300, 556, 1484, 605), "DNS сонгох", app.configure_dns)
 
     def draw_help(self, image):
         self.page_heading(image, "Тусламж", "Хайлт, таталт, эх сурвалжийн удирдлага", "help")
