@@ -53,7 +53,7 @@ jobs:
               'Improved download selection, torrent metadata fallback and peer discovery.' \
               'Windows x64 and macOS 15+ for Apple Silicon and Intel.' \
               'macOS releases are ad-hoc signed and are not Apple-notarized.' > release-notes.md
-            gh release create v4.5 --target "$RELEASE_SHA" --title "RAINY TORRENT 4.5" --notes-file release-notes.md "${packages[@]}"
+            gh release create v4.5 --target "$GITHUB_SHA" --title "RAINY TORRENT 4.5" --notes-file release-notes.md "${packages[@]}"
           else
             uploaded=$(gh release view v4.5 --json assets --jq '.assets[].name')
             for package in "${packages[@]}"; do
